@@ -48,17 +48,6 @@
       "Resource": "arn:aws:apigateway:eu-north-1::/*"
     },
     {
-      "Sid": "CloudFront",
-      "Effect": "Allow",
-      "Action": [
-        "cloudfront:*Distribution*",
-        "cloudfront:*OriginAccessControl*",
-        "cloudfront:*CachePolic*",
-        "cloudfront:*Tag*"
-      ],
-      "Resource": "*"
-    },
-    {
       "Sid": "Alarm",
       "Effect": "Allow",
       "Action": [
