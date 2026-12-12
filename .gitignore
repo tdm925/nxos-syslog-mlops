@@ -1,0 +1,9 @@
+build/
+*.tfstate*
+.terraform/
+terraform.tfvars
+__pycache__/
+
+data/nxos_syslog.json
+data/nxos_syslog.csv
+data/catalog.json

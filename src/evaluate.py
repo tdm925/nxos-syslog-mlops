@@ -1,0 +1,63 @@
+import json, random, re, collections
+import numpy as np
+from matcher import Matcher, build_catalog, normalize, runtime_catalog
+
+random.seed(7)
+rows = json.load(open('data/nxos_syslog.json'))
+SRC93 = {'nxos-9.3(10)', 'nxos-routing-9.3(5)'}
+cat = runtime_catalog(rows)
+m = Matcher(cat)
+
+CHARS = ['Ethernet1/12', 'Ethernet1/49', 'port-channel10', 'Vlan100', 'vrf default', 'bgp', 'up', 'down',
+         'admin', 'failed', 'module 1', 'linecard', 'sup', 'timeout', '10.1.1.1', 'ok']
+def fill(t):
+    t = re.sub(r'\[chars\]', lambda _: random.choice(CHARS), t)
+    t = re.sub(r'\[dec\]', lambda _: str(random.randint(0, 4096)), t)
+    t = re.sub(r'\[hex\]', lambda _: hex(random.randint(0, 65535)), t)
+    t = re.sub(r'\[ipaddr\]', '192.168.1.10', t)
+    return t.replace('[no]', '3')
+
+def line(e, with_code=True):
+    ts = '2026 Dec 12 10:15:%02d N9K-LEAF01 ' % random.randint(0, 59)
+    msg = fill(e['message'])
+    return ts + (f"%{e['code']}: {msg}" if with_code else msg)
+
+# entries whose normalized text is identical are indistinguishable without the code
+text_groups = collections.defaultdict(set)
+for e in cat:
+    text_groups[normalize(e['message'])].add(e['code'])
+
+def ok(e, res, k):
+    good = text_groups[normalize(e['message'])] | {e['code']}
+    return any(r['code'] in good for r in res['results'][:k])
+
+sample = random.sample(cat, 1000)
+A = np.mean([m.match(line(e))['results'][0]['code'] == e['code'] for e in sample])
+B = [m.match(line(e, False)) for e in sample]
+B1 = np.mean([ok(e, r, 1) for e, r in zip(sample, B)])
+B3 = np.mean([ok(e, r, 3) for e, r in zip(sample, B)])
+informative = [i for i, e in enumerate(sample) if len(normalize(e['message']).split()) >= 4]
+B1i = np.mean([ok(sample[i], B[i], 1) for i in informative])
+
+# cross-version: 10.4(4)M lines, code known in 9.3 but template text changed
+codes93 = {e['code'] for e in cat}
+cat93_text = {(e['code'], e['message']) for e in cat}
+changed = [r for r in rows if r['source'] == 'nxos-10.4(4)M' and r['code'] in codes93 and (r['code'], r['message']) not in cat93_text]
+# simulate a renamed mnemonic: same text, code unknown to the 9.3 catalog
+C1 = np.mean([m.match(line(dict(e, code=e['facility'] + '-' + str(e['severity']) + '-X' + e['mnemonic']))) ['results'][0]['code'] == e['code'] for e in changed])
+# open set: codes that exist only in 10.4 -> confidence should be lower than for known messages
+new = [r for r in rows if r['source'] == 'nxos-10.4(4)M' and r['code'] not in codes93]
+conf_new = [m.match(line(e, False))['confidence'] for e in random.sample(new, min(500, len(new)))]
+conf_known = [r['confidence'] for r in B]
+
+report = {
+    'catalog_entries': len(cat),
+    'A_exact_code_top1': round(A, 3),
+    'B_no_code_top1': round(B1, 3), 'B_no_code_top3': round(B3, 3),
+    'B_no_code_top1_informative_text(>=4 words)': round(B1i, 3), 'B_informative_share': round(len(informative) / len(sample), 3),
+    'C_changed_in_10.4_n': len(changed), 'C_unknown_code_top1': round(C1, 3),
+    'D_conf_median_known': round(float(np.median(conf_known)), 3),
+    'D_conf_median_new_in_10.4': round(float(np.median(conf_new)), 3),
+}
+print(json.dumps(report, indent=1))
+json.dump(report, open('data/eval_report.json', 'w'), indent=1)

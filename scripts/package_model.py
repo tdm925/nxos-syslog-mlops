@@ -1,0 +1,51 @@
+"""Evaluate the matcher and, if it passes the gate, build build/model.tar.gz.
+
+Layout expected by the SageMaker scikit-learn container:
+    catalog.json, model_meta.json, code/inference.py, code/matcher.py
+
+Usage (from repo root):  python scripts/package_model.py [--version v1] [--min-top1 0.80]
+"""
+import argparse
+import datetime as dt
+import json
+import shutil
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'src'))
+from matcher import runtime_catalog  # noqa: E402
+
+KEEP = ('code', 'facility', 'mnemonic', 'severity', 'message', 'explanation', 'action', 'source')
+
+ap = argparse.ArgumentParser()
+ap.add_argument('--version', default=dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%S'))
+ap.add_argument('--min-top1', type=float, default=0.80)
+args = ap.parse_args()
+
+# 1. catalog used at runtime
+rows = json.loads((ROOT / 'data/nxos_syslog.json').read_text(encoding='utf-8'))
+catalog = [{k: e[k] for k in KEEP} for e in runtime_catalog(rows)]
+(ROOT / 'data/catalog.json').write_text(json.dumps(catalog, ensure_ascii=False), encoding='utf-8')
+
+# 2. evaluation gate
+subprocess.run([sys.executable, 'src/evaluate.py'], cwd=ROOT, check=True)
+report = json.loads((ROOT / 'data/eval_report.json').read_text())
+if report['A_exact_code_top1'] < 0.99 or report['B_no_code_top1'] < args.min_top1:
+    sys.exit(f'Evaluation gate FAILED: {report}')
+print('Evaluation gate passed')
+
+# 3. artifact
+build = ROOT / 'build'
+shutil.rmtree(build, ignore_errors=True)
+(build / 'model/code').mkdir(parents=True)
+shutil.copy(ROOT / 'data/catalog.json', build / 'model')
+shutil.copy(ROOT / 'inference/inference.py', build / 'model/code')
+shutil.copy(ROOT / 'src/matcher.py', build / 'model/code')
+(build / 'model/model_meta.json').write_text(json.dumps({'version': args.version, 'eval': report}, indent=1))
+with tarfile.open(build / 'model.tar.gz', 'w:gz') as tar:
+    for p in sorted(x for x in (build / 'model').rglob('*') if x.is_file()):
+        tar.add(p, arcname=str(p.relative_to(build / 'model')))
+print(f'Built build/model.tar.gz, version {args.version}, {len(catalog)} catalog entries')

@@ -1,0 +1,12 @@
+{
+ "catalog_entries": 4898,
+ "A_exact_code_top1": 1.0,
+ "B_no_code_top1": 0.865,
+ "B_no_code_top3": 0.909,
+ "B_no_code_top1_informative_text(>=4 words)": 0.94,
+ "B_informative_share": 0.82,
+ "C_changed_in_10.4_n": 206,
+ "C_unknown_code_top1": 0.966,
+ "D_conf_median_known": 0.462,
+ "D_conf_median_new_in_10.4": 0.195
+}

@@ -1,0 +1,76 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ArtifactsBucket",
+      "Effect": "Allow",
+      "Action": "s3:*",
+      "Resource": [
+        "arn:aws:s3:::nxos-syslog-*",
+        "arn:aws:s3:::nxos-syslog-*/*"
+      ]
+    },
+    {
+      "Sid": "ExecutionRole",
+      "Effect": "Allow",
+      "Action": [
+        "iam:*Role",
+        "iam:*RolePolicy",
+        "iam:List*",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:PassRole"
+      ],
+      "Resource": "arn:aws:iam::*:role/nxos-syslog-*"
+    },
+    {
+      "Sid": "SageMakerModelAndEndpoint",
+      "Effect": "Allow",
+      "Action": [
+        "sagemaker:*Model",
+        "sagemaker:*EndpointConfig",
+        "sagemaker:*Endpoint",
+        "sagemaker:InvokeEndpoint",
+        "sagemaker:*Tags"
+      ],
+      "Resource": "arn:aws:sagemaker:eu-north-1:*:*/nxos-syslog*"
+    },
+    {
+      "Sid": "Budget",
+      "Effect": "Allow",
+      "Action": "budgets:*",
+      "Resource": "arn:aws:budgets::*:budget/nxos-syslog-*"
+    },
+    {
+      "Sid": "ApiGateway",
+      "Effect": "Allow",
+      "Action": "apigateway:*",
+      "Resource": "arn:aws:apigateway:eu-north-1::/*"
+    },
+    {
+      "Sid": "Alarm",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:PutMetricAlarm",
+        "cloudwatch:DeleteAlarms",
+        "cloudwatch:TagResource",
+        "cloudwatch:UntagResource",
+        "cloudwatch:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:cloudwatch:eu-north-1:*:alarm:nxos-syslog-*"
+    },
+    {
+      "Sid": "ReadOnlyDescribe",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:DescribeAlarms",
+        "cloudwatch:GetMetricData",
+        "logs:FilterLogEvents",
+        "logs:GetLogEvents",
+        "logs:DescribeLogStreams",
+        "logs:DescribeLogGroups"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
