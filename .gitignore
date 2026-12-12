@@ -7,3 +7,5 @@ __pycache__/
 data/nxos_syslog.json
 data/nxos_syslog.csv
 data/catalog.json
+
+*.zip

@@ -33,7 +33,8 @@ catalog = [{k: e[k] for k in KEEP} for e in runtime_catalog(rows)]
 # 2. evaluation gate
 subprocess.run([sys.executable, 'src/evaluate.py'], cwd=ROOT, check=True)
 report = json.loads((ROOT / 'data/eval_report.json').read_text())
-if report['A_exact_code_top1'] < 0.99 or report['B_no_code_top1'] < args.min_top1:
+if (report['A_exact_code_top1'] < 0.99 or report['B_no_code_top1'] < args.min_top1
+        or not report.get('E_wrapped_lines_rejoined', False)):
     sys.exit(f'Evaluation gate FAILED: {report}')
 print('Evaluation gate passed')
 
@@ -44,6 +45,7 @@ shutil.rmtree(build, ignore_errors=True)
 shutil.copy(ROOT / 'data/catalog.json', build / 'model')
 shutil.copy(ROOT / 'inference/inference.py', build / 'model/code')
 shutil.copy(ROOT / 'src/matcher.py', build / 'model/code')
+shutil.copy(ROOT / 'src/summarize.py', build / 'model/code')
 (build / 'model/model_meta.json').write_text(json.dumps({'version': args.version, 'eval': report}, indent=1))
 with tarfile.open(build / 'model.tar.gz', 'w:gz') as tar:
     for p in sorted(x for x in (build / 'model').rglob('*') if x.is_file()):

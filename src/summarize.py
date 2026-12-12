@@ -1,0 +1,167 @@
+"""Turns a pasted log fragment into records, enriches generic messages and builds a summary.
+
+Everything here is rule-based (no ML). Texts written by us, not taken from Cisco documentation,
+carry source "curated" so the page can show them differently.
+"""
+import re
+from datetime import datetime
+
+# A new record starts with a timestamp ("2026 Apr  5 18:47:32.420", "Apr  5 18:47:32") or with %CODE.
+RECORD_START = re.compile(r'^(\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}'
+                          r'|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|%[A-Z])')
+TS_RE = re.compile(r'^(?:(\d{4})\s+)?([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}:\d{2}:\d{2})(?:\.\d+)?\s+(\S+)?')
+
+
+def split_records(text: str, limit: int = 200):
+    """Split pasted text into log records.
+
+    Terminal/CLI copies wrap long lines at a fixed width, often in the middle of a word
+    ("mcel" + "og"), so a continuation line is glued to the previous record as is.
+    If no line looks like a log record (free-text questions), every line stays separate.
+    """
+    lines = [l.rstrip('\r') for l in text.split('\n')]
+    lines = [l for l in lines if l.strip()]
+    if not any(RECORD_START.match(l.lstrip()) for l in lines):
+        return [l.strip() for l in lines][:limit]
+    records = []
+    for l in lines:
+        if RECORD_START.match(l.lstrip()) or not records:
+            records.append(l.lstrip())
+        else:
+            records[-1] += l  # keep spaces: the wrap may fall right before or after one
+    return [r.strip() for r in records][:limit]
+
+
+def record_meta(record: str):
+    m = TS_RE.match(record)
+    if not m:
+        return None, None
+    year, mon, day, hms, host = m.groups()
+    try:
+        ts = datetime.strptime(f"{year or 1900} {mon} {day} {hms}", "%Y %b %d %H:%M:%S")
+    except ValueError:
+        ts = None
+    host = host if host and not host.startswith('%') else None
+    return ts, host
+
+
+# --- generic wrappers that the Cisco reference does not document -------------------------------
+# DAEMON-x-SYSTEM_MSG / KERN-x-SYSTEM_MSG carry messages of Linux daemons; the text decides meaning.
+CURATED = [
+    {
+        'id': 'MCELOG_CORRECTED_THRESHOLD',
+        'pattern': re.compile(r'corrected .*memory error count exceeded threshold', re.I),
+        'explanation': 'The Linux mcelog daemon on the switch reports corrected (ECC) memory errors '
+                       'that crossed a 24-hour threshold. Same root cause as DEVICE_TEST MCE_* messages.',
+        'action': 'Correlate with DEVICE_TEST-*-MCE_* messages. If the count keeps growing, collect '
+                  "'show tech-support details' and open a Cisco TAC case.",
+    },
+    {
+        'id': 'MCELOG_LOCATION',
+        'pattern': re.compile(r'Location:\s*SOCKET', re.I),
+        'explanation': 'Location of the memory errors reported by mcelog: CPU socket, channel, DIMM. '
+                       '"?" means the exact channel/DIMM could not be resolved.',
+        'action': 'Use it to tell TAC where the errors are; no separate action.',
+    },
+]
+
+
+def apply_curated(record: str, match: dict):
+    """Replace a weak similarity match with a curated rule when one fits the message text."""
+    if match['method'] == 'exact_code':
+        return match
+    for rule in CURATED:
+        if rule['pattern'].search(record):
+            sev = re.search(r'-([0-7])-', record)
+            code = re.search(r'%([A-Za-z0-9_\-]+-[0-7]-[A-Za-z0-9_]+)', record)
+            entry = {'code': f"{code.group(1) if code else 'SYSLOG'} ({rule['id']})",
+                     'severity': int(sev.group(1)) if sev else 5,
+                     'message': '', 'explanation': rule['explanation'], 'action': rule['action'],
+                     'source': 'curated', 'score': 1.0}
+            return dict(match, method='curated', confidence=1.0, needs_review=False,
+                        results=[entry] + match['results'][:2])
+    return match
+
+
+# --- summary ------------------------------------------------------------------------------------
+THEMES = [
+    ('Memory errors (hardware)', re.compile(r'MCE|memory error|ECC|DIMM|mcelog', re.I),
+     'Correctable memory errors keep crossing thresholds: the hardware is likely degrading. '
+     "Collect 'show tech-support details', open a Cisco TAC case and plan a module/DIMM replacement "
+     'in a maintenance window. Watch for uncorrectable errors or a module reset.'),
+    ('Power / fans / temperature', re.compile(r'\bPS_|POWER|FAN|TEMP|THERMAL', re.I),
+     "Check 'show environment' and 'show module'; replace the failed PSU/fan tray, check airflow."),
+    ('Interfaces / optics', re.compile(r'IF_DOWN|LINK_FAIL|SFP|TRANSCEIVER|ETHPORT|\bLINK\b', re.I),
+     "Check cabling and optics ('show interface transceiver details'), then the remote side."),
+    ('Routing adjacencies', re.compile(r'BGP|OSPF|ISIS|EIGRP|ADJCHANGE|NEIGHBOR', re.I),
+     'Check whether adjacencies flap together (common cause: link or CPU), then timers and peer state.'),
+    ('Processes / software', re.compile(r'SYSMGR|CORE|CRASH|HAP|RESTART|SERVICE', re.I),
+     "Check 'show cores' and 'show system reset-reason'; a known bug may match the NX-OS release."),
+]
+NO_ACTION = re.compile(r'^\s*no (special )?action is required', re.I)
+
+
+def _fmt(ts):
+    return ts.strftime('%b %d %H:%M:%S') if ts else None
+
+
+def summarize(records, matches):
+    groups = {}
+    times = []
+    for rec, m in zip(records, matches):
+        best = m['results'][0]
+        ts, host = record_meta(rec)
+        if ts:
+            times.append(ts)
+        g = groups.setdefault(best['code'], {
+            'code': best['code'], 'severity': best['severity'], 'count': 0, 'first': None, 'last': None,
+            'hosts': set(), 'explanation': best['explanation'], 'action': best['action'],
+            'source': best['source'], 'needs_review': False, 'text': ''})
+        g['count'] += 1
+        g['needs_review'] = g['needs_review'] or m.get('needs_review', False)
+        g['text'] += ' ' + rec
+        if host:
+            g['hosts'].add(host)
+        if ts:
+            g['first'] = min(g['first'] or ts, ts)
+            g['last'] = max(g['last'] or ts, ts)
+
+    ordered = sorted(groups.values(), key=lambda g: (g['needs_review'], g['severity'], -g['count']))
+
+    themes = []
+    for name, rx, advice in THEMES:
+        hit = [g for g in ordered if not g['needs_review'] and rx.search(g['code'] + ' ' + g['text'] + ' ' + g['explanation'])]
+        if hit:
+            themes.append({'theme': name, 'events': sum(g['count'] for g in hit),
+                           'codes': [g['code'] for g in hit], 'worst_severity': min(g['severity'] for g in hit),
+                           'advice': advice})
+    themes.sort(key=lambda t: (t['worst_severity'], -t['events']))
+
+    actions, seen = [], set()
+    for g in ordered:
+        if g['needs_review'] or NO_ACTION.match(g['action']) or g['action'] in seen:
+            continue
+        seen.add(g['action'])
+        actions.append({'code': g['code'], 'action': g['action'], 'source': g['source']})
+
+    # Cisco often says "No action is required" in the action field while the explanation
+    # asks for a TAC case; surface that instead of hiding it.
+    contradict = [g['code'] for g in ordered
+                  if NO_ACTION.match(g['action']) and re.search(r'TAC|Support case|show tech', g['explanation'], re.I)]
+    notes = [f"{', '.join(contradict)}: the Cisco 'action' field says no action is required, but the "
+             "explanation asks to collect 'show tech' and open a Support case."] if contradict else []
+
+    return {
+        'records': len(records),
+        'recognized': sum(1 for m in matches if not m.get('needs_review')),
+        'needs_review': sum(1 for m in matches if m.get('needs_review')),
+        'hosts': sorted({h for g in groups.values() for h in g['hosts']}),
+        'period': {'first': _fmt(min(times)) if times else None, 'last': _fmt(max(times)) if times else None},
+        'headline': themes[0]['theme'] if themes else None,
+        'themes': themes,
+        'groups': [{k: (sorted(v) if isinstance(v, set) else _fmt(v) if isinstance(v, datetime) else v)
+                    for k, v in g.items() if k != 'text'} for g in ordered],
+        'actions': actions,
+        'notes': notes,
+        'disclaimer': 'Rule-based summary. Texts marked "curated" are written for this tool, not taken from Cisco documentation.',
+    }

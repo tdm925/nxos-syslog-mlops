@@ -147,6 +147,9 @@ resource "aws_api_gateway_deployment" "this" {
       aws_api_gateway_integration_response.ok,
       aws_api_gateway_integration_response.bad_request,
       aws_api_gateway_integration_response.error,
+      aws_api_gateway_method.page_get,
+      aws_api_gateway_integration.page_get,
+      aws_api_gateway_integration_response.page_get,
     ]))
   }
 

@@ -50,6 +50,13 @@ new = [r for r in rows if r['source'] == 'nxos-10.4(4)M' and r['code'] not in co
 conf_new = [m.match(line(e, False))['confidence'] for e in random.sample(new, min(500, len(new)))]
 conf_known = [r['confidence'] for r in B]
 
+# E. pasted fragments: terminal wraps long lines at a fixed width, often mid-word
+from summarize import split_records
+frag = [line(e) for e in random.sample(cat, 300)]
+wrapped = '\n'.join(part for l in frag for part in [l[i:i + 140] for i in range(0, len(l), 140)])
+joined = split_records(wrapped, limit=1000)
+E_ok = len(joined) == len(frag) and all(a == b for a, b in zip(joined, frag))
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -58,6 +65,7 @@ report = {
     'C_changed_in_10.4_n': len(changed), 'C_unknown_code_top1': round(C1, 3),
     'D_conf_median_known': round(float(np.median(conf_known)), 3),
     'D_conf_median_new_in_10.4': round(float(np.median(conf_new)), 3),
+    'E_wrapped_lines_rejoined': bool(E_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

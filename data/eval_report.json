@@ -8,5 +8,6 @@
  "C_changed_in_10.4_n": 206,
  "C_unknown_code_top1": 0.966,
  "D_conf_median_known": 0.462,
- "D_conf_median_new_in_10.4": 0.195
+ "D_conf_median_new_in_10.4": 0.195,
+ "E_wrapped_lines_rejoined": true
 }

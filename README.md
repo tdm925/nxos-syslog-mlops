@@ -15,11 +15,13 @@ Matches Cisco NX-OS syslog lines to the official System Messages Reference
 |---|---|
 | `src/parse.py` | raw Cisco page text -> `data/nxos_syslog.json` / `.csv` |
 | `src/matcher.py` | the model |
+| `src/summarize.py` | re-joins wrapped lines, curated rules for generic daemon messages, rule-based summary |
 | `src/evaluate.py` | synthetic test set + metrics -> `data/eval_report.json` |
 | `scripts/package_model.py` | evaluation gate + `build/model.tar.gz` |
 | `inference/inference.py` | SageMaker handlers (`model_fn`, `predict_fn`, ...) |
 | `terraform/` | S3, IAM role, model, serverless endpoint, budget, 5XX alarm; `api.tf`: API Gateway with per-user API keys |
 | `scripts/invoke.py` | test client |
+| `web/index.html` + `terraform/web.tf` | page for colleagues: `GET /v1/` of the same API, read from a private S3 bucket |
 
 ## Deploy (Windows PowerShell)
 
@@ -52,7 +54,8 @@ from cisco.com into a JSON file `{"raw": {"<source>": "<page text>"}}` and run
 
 ## Public API
 
-`POST <api_url>` with header `x-api-key`, body `{"lines": ["..."], "k": 1}`.
+`POST <api_url>` with header `x-api-key`, body `{"text": "<pasted log fragment>", "k": 3}`
+(v2: wrapped lines are re-joined, response has `summary`) or `{"lines": ["..."]}` (one match per line).
 One key per user (`api_users`), per-key limits: 2 req/s, 500 req/day. Request bodies are not logged.
 
 ```powershell
@@ -69,12 +72,24 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
   but gets no patches. The artifact holds no pickled model (the index is built at startup),
   so moving to another image only means changing `sklearn_image_tag`.
 
+## Versions
+
+| Version | Change | Gate |
+|---|---|---|
+| v1 | exact code lookup + TF-IDF similarity | A >= 0.99, B top-1 >= 0.80 |
+| v2 | pasted fragments: wrapped lines re-joined, curated rules for `DAEMON-*-SYSTEM_MSG` (mcelog), rule-based summary (groups, themes, actions, Cisco action/explanation conflicts) | + E: 300 synthetic records wrapped at 140 chars must re-join exactly |
+
 ## Known gaps
 
 - Templates with almost no text (e.g. `[chars]`) cannot be told apart without the code.
 - Messages missing from Cisco's references are matched to the nearest one with low confidence.
+- A wrapped continuation that happens to start with a date or `%CODE` is taken as a new record.
+- The summary is rule-based: it groups and labels, it does not reason about causes (an LLM step could).
 
 ## Lessons learned
+
+- The evaluation gate caught a real bug in v2 before deployment: re-joining wrapped lines lost the
+  space when the wrap fell right after one (`E_wrapped_lines_rejoined: false`, build refused).
 
 - **`ModuleNotFoundError: No module named 'inference'` (endpoint Failed after ~9 min).**
   The scikit-learn container runs `pip install .` on `code/`, but as a non-root user the
@@ -84,5 +99,8 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 - IAM inline policies on a user are limited to 2048 characters; the deployer policy was compacted
   with action wildcards. The console policy summary shows API Gateway as "None" for
   `apigateway:*`, yet `aws apigateway get-rest-apis` works: check with a real call.
+- CloudFront refused with "Your account must be verified before you can add new CloudFront
+  resources". Workaround: API Gateway serves the page itself (`GET /` -> S3 `GetObject` with the
+  API role). Page and API share one origin, so CORS is not needed at all.
 - Model and endpoint-config names carry a hash of artifact + image + environment, so a
   change never collides with the old names under `create_before_destroy`.

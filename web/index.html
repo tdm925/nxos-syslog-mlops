@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NX-OS syslog explainer</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1d2430; --muted: #687385; --line: #dde2ea;
+    --accent: #1f5fbf; --warn-bg: #fff6e0; --warn: #8a5a00; --err-bg: #fdecec; --err: #a32020;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  label { display: block; font-weight: 600; margin: 16px 0 6px; }
+  input[type=password], textarea {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); font: 14px/1.45 var(--mono); color: var(--text); }
+  textarea { min-height: 170px; resize: vertical; }
+  .row { display: flex; gap: 12px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  .hint { color: var(--muted); font-size: 13px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+           padding: 10px 20px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  .remember { font-weight: 400; display: inline-flex; gap: 6px; align-items: center; margin: 0; }
+  #status { margin-top: 18px; padding: 10px 14px; border-radius: 8px; display: none; }
+  #status.err { display: block; background: var(--err-bg); color: var(--err); }
+  #status.info { display: block; background: #eaf1fb; color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 16px 18px; margin-top: 14px; }
+  .input { font: 13px/1.4 var(--mono); color: var(--muted); word-break: break-all; margin-bottom: 10px; }
+  .head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .code { font: 600 14px var(--mono); }
+  .sev { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; color: #fff; }
+  .sev0, .sev1, .sev2 { background: #b42318; }
+  .sev3 { background: #d0610f; }
+  .sev4 { background: #b58100; }
+  .sev5, .sev6, .sev7 { background: #5b6b80; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .review { background: var(--warn-bg); color: var(--warn); font-size: 12px; font-weight: 700;
+            padding: 2px 8px; border-radius: 99px; }
+  dl { margin: 10px 0 0; display: grid; grid-template-columns: 64px 1fr; gap: 4px 12px; }
+  dt { color: var(--muted); font-weight: 600; }
+  dd { margin: 0; }
+  details { margin-top: 10px; font-size: 13px; }
+  details li { margin: 4px 0; }
+  .summary { border-left: 4px solid var(--accent); }
+  .summary h2 { font-size: 18px; margin: 0 0 4px; }
+  .theme { margin-top: 12px; }
+  .theme b { display: block; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .note { background: var(--warn-bg); color: var(--warn); padding: 8px 12px; border-radius: 8px; margin-top: 12px; font-size: 13px; }
+  .cur { font-size: 11px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 99px; padding: 0 6px; }
+  details.lines > summary { cursor: pointer; font-weight: 600; margin-top: 18px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>NX-OS syslog explainer</h1>
+  <p class="sub">Paste Nexus 9000 syslog lines (or describe a symptom in words). Each line is matched
+     to the Cisco System Messages Reference: explanation and recommended action.</p>
+
+  <label for="key">API key</label>
+  <input id="key" type="password" autocomplete="off" placeholder="your personal key">
+  <div class="row">
+    <label class="remember"><input id="remember" type="checkbox"> Remember the key in this browser</label>
+  </div>
+
+  <label for="lines">Log fragment (paste as is, wrapped lines are re-joined; up to 200 records)</label>
+  <textarea id="lines" spellcheck="false"
+    placeholder="2026 Dec 12 09:41:07 LEAF01 %ETHPORT-5-IF_DOWN_LINK_FAILURE: Interface Ethernet1/49 is down (Link failure)"></textarea>
+  <p class="hint">Tip: replace customer IP addresses and device names before pasting. They are not needed for matching.</p>
+
+  <div class="row">
+    <button id="go">Explain</button>
+    <span class="hint" id="count"></span>
+  </div>
+
+  <div id="status"></div>
+  <div id="results"></div>
+
+  <footer>Catalog: NX-OS 9.3(10) + routing 9.3(5), BGP and others from 10.4(4)M routing reference.
+    "Needs review" means no close match was found. Check the Cisco documentation.
+    "Curated" texts are written for this tool (generic daemon messages), not taken from Cisco.</footer>
+</main>
+
+<script>
+(function () {
+  var KEY_STORE = 'nxos-syslog-api-key';
+  // The page is served by the same API stage (GET /v1/), so the API is next to it: /v1/match
+  var API_URL = window.API_URL || (location.origin + location.pathname.replace(/\/?$/, '/') + 'match');
+  var $ = function (id) { return document.getElementById(id); };
+  var keyEl = $('key'), rememberEl = $('remember'), linesEl = $('lines'),
+      goEl = $('go'), statusEl = $('status'), resultsEl = $('results'), countEl = $('count');
+
+  function store(fn) { try { return fn(window.localStorage); } catch (e) { return null; } }
+  var saved = store(function (s) { return s.getItem(KEY_STORE); });
+  if (saved) { keyEl.value = saved; rememberEl.checked = true; }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function getLines() {
+    return linesEl.value.split(/\r?\n/).map(function (l) { return l.trim(); })
+      .filter(function (l) { return l.length > 0; });
+  }
+  function setStatus(kind, text) { statusEl.className = kind || ''; statusEl.textContent = text || ''; }
+  function updateCount() {
+    var n = getLines().length;
+    countEl.textContent = n ? n + (n === 1 ? ' line pasted' : ' lines pasted') : '';
+  }
+  linesEl.addEventListener('input', updateCount);
+
+  function errorText(status) {
+    if (status === 403) return 'The API key is missing or not valid.';
+    if (status === 429) return 'Too many requests or the daily quota is used up. Try again later.';
+    if (status === 504 || status === 502 || status === 503)
+      return 'The model is starting up (cold start). Wait a few seconds and press Explain again.';
+    if (status === 400) return 'The request was rejected. Check the input.';
+    return 'Unexpected error (HTTP ' + status + ').';
+  }
+
+  function renderSummary(s, version) {
+    if (!s) return '';
+    var period = s.period && s.period.first ? esc(s.period.first) + ' – ' + esc(s.period.last) : 'no timestamps';
+    var themes = (s.themes || []).map(function (t) {
+      return '<div class="theme"><b>' + esc(t.theme) + ': ' + esc(t.events) + ' events, worst severity ' + esc(t.worst_severity) +
+        '</b>' + esc(t.advice) + '</div>';
+    }).join('') || '<div class="theme">No known pattern across these messages.</div>';
+    var rows = (s.groups || []).map(function (g) {
+      var when = g.first ? esc(g.first) + (g.last !== g.first ? ' – ' + esc(g.last) : '') : '';
+      return '<tr><td><span class="code">' + esc(g.code) + '</span>' +
+        (g.source === 'curated' ? ' <span class="cur">curated</span>' : '') +
+        (g.needs_review ? ' <span class="review">needs review</span>' : '') + '</td>' +
+        '<td><span class="sev sev' + esc(g.severity) + '">' + esc(g.severity) + '</span></td>' +
+        '<td>' + esc(g.count) + '</td><td>' + when + '</td></tr>';
+    }).join('');
+    var actions = (s.actions || []).map(function (a) {
+      return '<li><span class="code">' + esc(a.code) + '</span>: ' + esc(a.action) + '</li>';
+    }).join('');
+    var notes = (s.notes || []).map(function (n) { return '<div class="note">' + esc(n) + '</div>'; }).join('');
+    return '<div class="card summary">' +
+      '<h2>Summary' + (s.headline ? ': ' + esc(s.headline) : '') + '</h2>' +
+      '<div class="meta">' + esc(s.records) + ' records · ' + esc(s.recognized) + ' recognized · ' +
+        esc(s.needs_review) + ' need review · ' + period +
+        (s.hosts && s.hosts.length ? ' · ' + esc(s.hosts.join(', ')) : '') + ' · model ' + esc(version) + '</div>' +
+      themes +
+      '<table><tr><th>Message</th><th>Sev</th><th>Count</th><th>When</th></tr>' + rows + '</table>' +
+      (actions ? '<div class="theme"><b>Actions from the messages</b><ul>' + actions + '</ul></div>' : '') +
+      notes + '<p class="hint">' + esc(s.disclaimer) + '</p></div>';
+  }
+
+  function render(data) {
+    var cards = (data.results || []).map(function (r) {
+      var best = r.results[0] || {};
+      var others = r.results.slice(1);
+      var how = r.method === 'exact_code' ? 'exact code match'
+              : r.method === 'curated' ? 'curated rule'
+              : 'similar text, confidence ' + Number(r.confidence).toFixed(2);
+      var alt = others.length ? '<details><summary>Other candidates</summary><ul>' +
+        others.map(function (o) {
+          return '<li><span class="code">' + esc(o.code) + '</span>: ' + esc(o.explanation) + '</li>';
+        }).join('') + '</ul></details>' : '';
+      return '<div class="card">' +
+        '<div class="input">' + esc(r.input) + '</div>' +
+        '<div class="head"><span class="code">' + esc(best.code) + '</span>' +
+        '<span class="sev sev' + esc(best.severity) + '">severity ' + esc(best.severity) + '</span>' +
+        (r.needs_review ? '<span class="review">needs review</span>' : '') +
+        (best.source === 'curated' ? '<span class="cur">curated</span>' : '') +
+        '<span class="meta">' + esc(how) + ' · ' + esc(best.source) + '</span></div>' +
+        '<dl><dt>Why</dt><dd>' + esc(best.explanation) + '</dd>' +
+        '<dt>Do</dt><dd>' + esc(best.action) + '</dd></dl>' + alt + '</div>';
+    }).join('');
+    resultsEl.innerHTML = renderSummary(data.summary, data.model_version) +
+      '<details class="lines"><summary>Details per record (' + (data.results || []).length + ')</summary>' + cards + '</details>';
+  }
+
+  goEl.addEventListener('click', function () {
+    var key = keyEl.value.trim(), lines = getLines();
+    if (!key) { setStatus('err', 'Enter your API key.'); return; }
+    if (!lines.length) { setStatus('err', 'Paste at least one syslog line.'); return; }
+    store(function (s) { rememberEl.checked ? s.setItem(KEY_STORE, key) : s.removeItem(KEY_STORE); });
+
+    goEl.disabled = true; resultsEl.innerHTML = '';
+    setStatus('info', 'Matching… the first request after a pause can take up to 20 seconds.');
+    fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+      body: JSON.stringify({ text: linesEl.value, k: 3 })
+    }).then(function (resp) {
+      if (!resp.ok) throw new Error(errorText(resp.status));
+      return resp.json();
+    }).then(function (data) {
+      setStatus('', ''); render(data);
+    }).catch(function (e) {
+      setStatus('err', e.message && e.message.indexOf('Failed to fetch') === -1 ? e.message
+        : 'Network error: the API could not be reached.');
+    }).finally(function () { goEl.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>
