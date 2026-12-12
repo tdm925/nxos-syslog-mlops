@@ -6,6 +6,7 @@ Layout expected by the SageMaker scikit-learn container:
 Usage (from repo root):  python scripts/package_model.py [--version v1] [--min-top1 0.80]
 """
 import argparse
+import hashlib
 import datetime as dt
 import json
 import shutil
@@ -26,7 +27,12 @@ ap.add_argument('--min-top1', type=float, default=0.80)
 args = ap.parse_args()
 
 # 1. catalog used at runtime
-rows = json.loads((ROOT / 'data/nxos_syslog.json').read_text(encoding='utf-8'))
+dataset = ROOT / 'data/nxos_syslog.json'
+if not dataset.exists():
+    sys.exit('data/nxos_syslog.json not found. Download it first:\n'
+             '  aws s3 cp s3://nxos-syslog-data-220147487199/nxos_syslog.json data/nxos_syslog.json')
+data_sha256 = hashlib.sha256(dataset.read_bytes()).hexdigest()
+rows = json.loads(dataset.read_text(encoding='utf-8'))
 catalog = [{k: e[k] for k in KEEP} for e in runtime_catalog(rows)]
 (ROOT / 'data/catalog.json').write_text(json.dumps(catalog, ensure_ascii=False), encoding='utf-8')
 
@@ -46,8 +52,11 @@ shutil.copy(ROOT / 'data/catalog.json', build / 'model')
 shutil.copy(ROOT / 'inference/inference.py', build / 'model/code')
 shutil.copy(ROOT / 'src/matcher.py', build / 'model/code')
 shutil.copy(ROOT / 'src/summarize.py', build / 'model/code')
-(build / 'model/model_meta.json').write_text(json.dumps({'version': args.version, 'eval': report}, indent=1))
+(build / 'model/model_meta.json').write_text(json.dumps({
+    'version': args.version,
+    'data': {'file': 'nxos_syslog.json', 'sha256': data_sha256, 'rows': len(rows)},
+    'eval': report}, indent=1))
 with tarfile.open(build / 'model.tar.gz', 'w:gz') as tar:
     for p in sorted(x for x in (build / 'model').rglob('*') if x.is_file()):
         tar.add(p, arcname=str(p.relative_to(build / 'model')))
-print(f'Built build/model.tar.gz, version {args.version}, {len(catalog)} catalog entries')
+print(f'Built build/model.tar.gz, version {args.version}, {len(catalog)} catalog entries, data sha256 {data_sha256[:12]}')
