@@ -27,7 +27,7 @@ Matches Cisco NX-OS syslog lines to the official System Messages Reference
 
 `.github/workflows/deploy.yml`, on push to `main` (code paths only) or manual run:
 
-1. AWS credentials via OIDC: role `github-ci-nxos-syslog`, trusted only for `repo:tdm925/nxos-syslog-mlops:ref:refs/heads/main`
+1. AWS credentials via OIDC: role `github-ci-nxos-syslog`, trusted only for `repo:tdm925@37924477/nxos-syslog-mlops@1494828857:ref:refs/heads/main`
    (`iam/github-ci-trust-policy.json`). No access keys stored in GitHub.
 2. Dataset from the versioned bucket `nxos-syslog-data-*` (not in git).
 3. Evaluation gate + build. Version = `c-<hash of dataset + model code>`; the archive is byte-identical
@@ -103,6 +103,11 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 - The summary is rule-based: it groups and labels, it does not reason about causes (an LLM step could).
 
 ## Lessons learned
+
+- First CI run: `Could not assume role with OIDC: Not authorized to perform sts:AssumeRoleWithWebIdentity`.
+  Repositories created after July 15, 2026 get an immutable `sub` claim with numeric owner and repo IDs
+  (`repo:tdm925@37924477/nxos-syslog-mlops@1494828857:...`), not `repo:tdm925/nxos-syslog-mlops:...`.
+  IDs from `GET https://api.github.com/repos/tdm925/nxos-syslog-mlops` (`owner.id`, `id`).
 
 - The evaluation gate caught a real bug in v2 before deployment: re-joining wrapped lines lost the
   space when the wrap fell right after one (`E_wrapped_lines_rejoined: false`, build refused).
