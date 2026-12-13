@@ -38,4 +38,5 @@ variable "budget_limit_usd" {
 variable "budget_email" {
   description = "Where AWS Budgets sends alerts"
   type        = string
+  sensitive   = true # hidden in plan output: CI logs of a public repo are public
 }

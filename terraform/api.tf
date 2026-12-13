@@ -139,17 +139,19 @@ resource "aws_api_gateway_integration_response" "error" {
 resource "aws_api_gateway_deployment" "this" {
   rest_api_id = aws_api_gateway_rest_api.this.id
 
+  # Hash only the API settings, not whole resources: whole resources contain attributes that
+  # become "known after apply" when the endpoint changes, which forced a needless redeploy.
   triggers = {
     redeploy = sha1(jsonencode([
-      aws_api_gateway_resource.match,
-      aws_api_gateway_method.match_post,
-      aws_api_gateway_integration.match_post,
-      aws_api_gateway_integration_response.ok,
-      aws_api_gateway_integration_response.bad_request,
-      aws_api_gateway_integration_response.error,
-      aws_api_gateway_method.page_get,
-      aws_api_gateway_integration.page_get,
-      aws_api_gateway_integration_response.page_get,
+      aws_api_gateway_resource.match.path_part,
+      aws_api_gateway_method.match_post.api_key_required,
+      aws_api_gateway_integration.match_post.uri,
+      aws_api_gateway_integration.match_post.request_parameters,
+      aws_api_gateway_integration.match_post.timeout_milliseconds,
+      aws_api_gateway_integration_response.bad_request.selection_pattern,
+      aws_api_gateway_integration_response.error.selection_pattern,
+      aws_api_gateway_integration.page_get.uri,
+      aws_api_gateway_integration_response.page_get.response_parameters,
     ]))
   }
 

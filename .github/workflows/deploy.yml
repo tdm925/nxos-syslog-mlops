@@ -1,0 +1,93 @@
+name: build-gate-deploy
+
+# Push to main -> evaluation gate -> build model -> terraform apply -> smoke test.
+# AWS access: OIDC token -> role github-ci-nxos-syslog (trusted only for this repo, branch main).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "inference/**"
+      - "scripts/**"
+      - "terraform/**"
+      - "web/**"
+      - "requirements.txt"
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # lets the job request the OIDC token
+  contents: read
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false   # never interrupt a running terraform apply
+
+env:
+  AWS_REGION: eu-north-1
+  DATA_URI: s3://nxos-syslog-data-220147487199/nxos_syslog.json
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: AWS credentials (OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Fetch dataset (versioned S3 bucket)
+        run: aws s3 cp "$DATA_URI" data/nxos_syslog.json --only-show-errors
+
+      - name: Evaluation gate + build model artifact
+        id: build
+        run: python scripts/package_model.py --version auto
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.16.5"
+          terraform_wrapper: false
+
+      - name: Terraform init
+        working-directory: terraform
+        run: terraform init -input=false
+
+      - name: Terraform plan
+        working-directory: terraform
+        env:
+          TF_VAR_model_version: ${{ steps.build.outputs.version }}
+          TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
+        run: terraform plan -input=false -out=tfplan
+
+      - name: Terraform apply
+        working-directory: terraform
+        run: terraform apply -input=false tfplan
+
+      - name: Smoke test (deployed model answers with the new version)
+        working-directory: terraform
+        env:
+          EXPECTED: ${{ steps.build.outputs.version }}
+        run: |
+          url=$(terraform output -raw api_url)
+          key=$(terraform output -json api_keys | jq -r '.dmitry')
+          echo "::add-mask::$key"
+          body='{"text": "2026 Apr  5 20:28:50.130 CI-SMOKE %DEVICE_TEST-3-MCE_1HR_FAIL: Module 1 has exceeded MCE 1 hour correctable threshold of 100 with 100 correctable errors", "k": 1}'
+          for i in 1 2 3 4 5; do
+            resp=$(curl -s -m 30 -X POST "$url" -H "x-api-key: $key" -H "Content-Type: application/json" -d "$body") && \
+              echo "$resp" | jq -e --arg v "$EXPECTED" \
+                '.model_version == $v and .results[0].results[0].code == "DEVICE_TEST-3-MCE_1HR_FAIL" and .summary.records == 1' \
+              && { echo "Smoke test passed: model $EXPECTED"; exit 0; }
+            echo "Attempt $i failed (cold start?), retrying in 20 s"; sleep 20
+          done
+          echo "Smoke test FAILED"; echo "$resp" | head -c 500; exit 1

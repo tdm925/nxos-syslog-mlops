@@ -23,7 +23,23 @@ Matches Cisco NX-OS syslog lines to the official System Messages Reference
 | `scripts/invoke.py` | test client |
 | `web/index.html` + `terraform/web.tf` | page for colleagues: `GET /v1/` of the same API, read from a private S3 bucket |
 
-## Deploy (Windows PowerShell)
+## CI/CD (GitHub Actions)
+
+`.github/workflows/deploy.yml`, on push to `main` (code paths only) or manual run:
+
+1. AWS credentials via OIDC: role `github-ci-nxos-syslog`, trusted only for `repo:tdm925/nxos-syslog-mlops:ref:refs/heads/main`
+   (`iam/github-ci-trust-policy.json`). No access keys stored in GitHub.
+2. Dataset from the versioned bucket `nxos-syslog-data-*` (not in git).
+3. Evaluation gate + build. Version = `c-<hash of dataset + model code>`; the archive is byte-identical
+   for identical inputs, so a push that does not change the model does not redeploy the endpoint.
+4. `terraform plan` + `apply` against the S3 remote state (`terraform/backend.tf`, native S3 locking).
+5. Smoke test: the deployed endpoint must answer with the new version.
+
+Repository settings: variable `AWS_ROLE_ARN`, secret `BUDGET_EMAIL`.
+The CI role name deliberately does not match `nxos-syslog-*`: the deploy policy may edit those roles,
+and a role that can edit its own policy can grant itself anything.
+
+## Deploy manually (Windows PowerShell)
 
 Runs as a dedicated IAM user `nxos-deployer` (policy in `iam/nxos-deployer-policy.json`), region eu-north-1.
 
@@ -41,8 +57,8 @@ cd ..
 python scripts/invoke.py --profile nxos-deployer "2026 Dec 12 09:41:07 LEAF01 %ETHPORT-5-IF_DOWN_LINK_FAILURE: Interface Ethernet1/49 is down (Link failure)" "fan failed in power supply"
 ```
 
-New model version: re-run `package_model.py --version v2`, set `model_version = "v2"`,
-`terraform apply`. The endpoint name stays `nxos-syslog`; only its configuration changes.
+Since CI/CD, deploy through a push to `main`. A manual `terraform apply` must use the same
+`model_version` as the last CI build, otherwise it rolls the endpoint back.
 
 ## Data
 
