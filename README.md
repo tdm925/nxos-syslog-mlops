@@ -1,13 +1,64 @@
 # nxos-syslog-mlops
 
-Matches Cisco NX-OS syslog lines to the official System Messages Reference
-(explanation + recommended action) and serves it from a SageMaker Serverless endpoint.
+**Paste a Cisco Nexus syslog fragment, get what it means and what to do.**
+A small production ML service for a network support team: it matches NX-OS syslog lines to the
+Cisco System Messages Reference and summarises the whole fragment. Built to practise the
+MLOps engineer role end to end on AWS: data, evaluation gate, serverless inference, IaC, CI/CD.
 
-- Catalog: NX-OS 9.3(10) system messages + 9.3(5) routing messages, supplemented
-  with codes from the 10.4(4)M routing reference (e.g. BGP, absent from the 9.3 docs).
-- Stage 1: exact lookup by `FACILITY-SEV-MNEMONIC`.
-- Stage 2: TF-IDF similarity when the code is unknown or absent; low confidence
-  sets `needs_review`.
+![Summary of a log fragment](docs/summary.png)
+
+*9 records from a real incident (host renamed): corrected memory errors crossing thresholds for
+hours. The summary groups them, puts them on a timeline and flags that Cisco's "action" field
+contradicts its own explanation.*
+
+## Why
+
+Support engineers paste syslog from customer switches every day. Cisco documents each message
+(explanation + recommended action), but in thousands of pages per release, and real logs come
+wrapped, mixed with CLI prompts and with generic `DAEMON-*-SYSTEM_MSG` wrappers that are not
+documented at all. This tool answers in seconds; it is set up for three engineers with personal API keys.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  U[Engineer's browser] -->|GET /v1/| AG[API Gateway REST<br/>API keys + usage plan]
+  U -->|POST /v1/match + x-api-key| AG
+  AG -->|GetObject| WEB[(S3: index.html)]
+  AG -->|InvokeEndpoint| SM[SageMaker Serverless<br/>scikit-learn container]
+  SM -->|model.tar.gz| ART[(S3: model artifacts)]
+  GH[GitHub Actions] -->|OIDC, no keys| ROLE[IAM role github-ci]
+  ROLE --> DATA[(S3: dataset, versioned)]
+  ROLE -->|terraform apply| TF[(S3: Terraform state<br/>native locking)]
+  ROLE --> AG & SM & ART
+```
+
+Push to `main` → fetch dataset → evaluation gate → build (content-hash version) → `terraform apply`
+→ smoke test against the live endpoint. No access key exists anywhere: CI uses OIDC, people use
+a dedicated deployer user.
+
+## Results
+
+Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops the deploy:
+
+| Test | What | Result |
+|---|---|---|
+| A | line with a known code → exact entry | 100% |
+| B | line without code → right template | top-1 86.5%, top-3 90.9% (94% when the template has 4+ words) |
+| C | code renamed between releases → found by text | 96.6% |
+| D | confidence: known vs. unknown (10.4-only) messages | median 0.46 vs 0.20 → `needs_review` threshold 0.30 |
+| E | 300 records wrapped at 140 chars → re-joined exactly | pass |
+| F | CLI session with prompts → only log records kept | pass |
+
+On a real 48-record fragment: 47/47 records recognised, 0 need review (after the fix found by
+that very fragment, see Versions).
+
+## Who did what
+
+AI (Claude) wrote the code and the Terraform and helped diagnose errors. I chose the problem and
+the data (NX-OS 9.3 used at work), set the requirements from real use (log summary, colleagues'
+access, CLI copies), made the architecture decisions, deployed and verified every step, and
+tested it on real logs.
 
 ## Layout
 
@@ -45,10 +96,10 @@ Runs as a dedicated IAM user `nxos-deployer` (policy in `iam/nxos-deployer-polic
 
 ```powershell
 pip install -r requirements.txt
-python scripts/package_model.py --version v1      # fails if the evaluation gate fails
+python scripts/package_model.py                   # gate + build, prints the content-hash version
 
 cd terraform
-copy terraform.tfvars.example terraform.tfvars     # set profile, version, email
+copy terraform.tfvars.example terraform.tfvars     # set profile and email; model_version = printed version
 terraform init
 terraform plan
 terraform apply
@@ -113,7 +164,7 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 - The evaluation gate caught a real bug in v2 before deployment: re-joining wrapped lines lost the
   space when the wrap fell right after one (`E_wrapped_lines_rejoined: false`, build refused).
 
-- **`ModuleNotFoundError: No module named 'inference'` (endpoint Failed after ~9 min).**
+- `ModuleNotFoundError: No module named 'inference'` (endpoint Failed after ~9 min).
   The scikit-learn container runs `pip install .` on `code/`, but as a non-root user the
   package lands in a user site-packages folder that is not on `sys.path`. Fix:
   `PYTHONPATH=/opt/ml/model/code` in the model environment. Diagnosed with
