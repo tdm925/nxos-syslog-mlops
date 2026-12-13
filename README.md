@@ -60,6 +60,23 @@ the data (NX-OS 9.3 used at work), set the requirements from real use (log summa
 access, CLI copies), made the architecture decisions, deployed and verified every step, and
 tested it on real logs.
 
+## Roadmap
+
+Ordered by value for engineers and for the MLOps practice. Status: planned unless marked.
+
+| # | Item | Value | Blocker / prerequisite |
+|---|---|---|---|
+| 1 | **Known bugs per message + NX-OS version** via Cisco Bug API (product, affected release, keywords); cached in S3; "Possibly related bugs" block; gate test for match quality | The answer experienced engineers wait days for from TAC | Support API access (PSS/SNTC role on the CCO ID). Cisco API terms forbid redistribution: internal use only, never in this public repo |
+| 2 | **Similar past cases** from our own closed tickets: export → anonymise → similarity search | Team knowledge nobody else has | Ticket export and company approval; reliable anonymisation of customer data |
+| 3 | **LLM summary** (Bedrock) on top of the rule-based summary, grounded in catalog + bugs; evaluation set of real fragments | Coherent "probable cause and next steps" | Bedrock quotas on the account (support case open) |
+| 4 | **Model monitoring**: CloudWatch metrics for `needs_review` share, latency, invocations; alarm on growth of unknown messages (data drift) | Shows when the catalog stops matching reality | none |
+| 5 | **Feedback loop**: anonymised `needs_review` records to S3, weekly review → curated rules/catalog → new version via CI | The model improves from real use (like the CLI-prompt fix) | none |
+| 6 | **Canary / shadow deployment** with SageMaker production variants (e.g. 10% to the new version) | Classic safe-rollout practice | none |
+| 7 | **Pull request workflow**: read-only role, gate + `terraform plan` before merge | Review before deploy | separate OIDC role for `pull_request` |
+| 8 | **Russian output**: catalog translated once at build time (Amazon Translate, ~332k characters, commands and codes kept as is), EN/RU switch | Easier for the team | none |
+| 9 | **More catalogs**: other NX-OS releases, then Huawei / Junos | Closer to daily support work | source documents per vendor |
+| 10 | Housekeeping: actions on Node.js 24, simpler architecture diagram, line-by-line code walkthrough | | none |
+
 ## Layout
 
 | Path | What |
