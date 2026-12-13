@@ -9,6 +9,8 @@ from datetime import datetime
 # A new record starts with a timestamp ("2026 Apr  5 18:47:32.420", "Apr  5 18:47:32") or with %CODE.
 RECORD_START = re.compile(r'^(\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}'
                           r'|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|%[A-Z])')
+# CLI prompt with a command, e.g. "LEAF01# show logging logfile | i mcelog" or "sw(config)> ...".
+PROMPT_RE = re.compile(r'^[A-Za-z0-9_.\-]+(\([^)]*\))?[#>]\s*\S')
 TS_RE = re.compile(r'^(?:(\d{4})\s+)?([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}:\d{2}:\d{2})(?:\.\d+)?\s+(\S+)?')
 
 
@@ -24,10 +26,14 @@ def split_records(text: str, limit: int = 200):
     if not any(RECORD_START.match(l.lstrip()) for l in lines):
         return [l.strip() for l in lines][:limit]
     records = []
+    skipping = True  # text before the first record (a CLI prompt, a header) is not log
     for l in lines:
-        if RECORD_START.match(l.lstrip()) or not records:
+        if RECORD_START.match(l.lstrip()):
             records.append(l.lstrip())
-        else:
+            skipping = False
+        elif PROMPT_RE.match(l.lstrip()):
+            skipping = True   # the command and its wrapped tail are dropped
+        elif not skipping:
             records[-1] += l  # keep spaces: the wrap may fall right before or after one
     return [r.strip() for r in records][:limit]
 

@@ -94,6 +94,7 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 |---|---|---|
 | v1 | exact code lookup + TF-IDF similarity | A >= 0.99, B top-1 >= 0.80 |
 | v2 | pasted fragments: wrapped lines re-joined, curated rules for `DAEMON-*-SYSTEM_MSG` (mcelog), rule-based summary (groups, themes, actions, Cisco action/explanation conflicts) | + E: 300 synthetic records wrapped at 140 chars must re-join exactly |
+| c-a22e9939cb | CLI prompt lines (`host# show logging ...`) and text before the first record are skipped; found on a real 48-record fragment where the prompt became a "needs review" record | + F: a CLI session with prompts must yield exactly the log records |
 
 ## Known gaps
 

@@ -51,7 +51,8 @@ catalog = [{k: e[k] for k in KEEP} for e in runtime_catalog(rows)]
 subprocess.run([sys.executable, 'src/evaluate.py'], cwd=ROOT, check=True)
 report = json.loads((ROOT / 'data/eval_report.json').read_text())
 if (report['A_exact_code_top1'] < 0.99 or report['B_no_code_top1'] < args.min_top1
-        or not report.get('E_wrapped_lines_rejoined', False)):
+        or not report.get('E_wrapped_lines_rejoined', False)
+        or not report.get('F_cli_prompt_skipped', False)):
     sys.exit(f'Evaluation gate FAILED: {report}')
 print('Evaluation gate passed')
 
