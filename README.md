@@ -7,9 +7,9 @@ MLOps engineer role end to end on AWS: data, evaluation gate, serverless inferen
 
 ![Summary of a log fragment](docs/summary.png)
 
-*9 records from a real incident (host renamed): corrected memory errors crossing thresholds for
-hours. The summary groups them, puts them on a timeline and flags that Cisco's "action" field
-contradicts its own explanation.*
+*100 records from a real switch log over three weeks (host renamed): routing adjacency drops,
+interface flaps and flow control on one timeline. 16 records are flagged "needs review": the model
+says when it is not sure instead of guessing.*
 
 ## Why
 
