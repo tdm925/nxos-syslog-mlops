@@ -4,8 +4,8 @@ build/
 terraform.tfvars
 __pycache__/
 
+# Cisco-derived data: private S3 bucket only, never in the public repo
 data/nxos_syslog.json
 data/nxos_syslog.csv
 data/catalog.json
-
-*.zip
+data/nxos-bugs-kb.json

@@ -24,6 +24,13 @@
     width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
     background: var(--card); font: 14px/1.45 var(--mono); color: var(--text); }
   textarea { min-height: 170px; resize: vertical; }
+  .device { display: flex; gap: 16px; flex-wrap: wrap; }
+  .device > div { flex: 1 1 240px; }
+  .device input { width: 100%; box-sizing: border-box; font: 14px/1.4 var(--mono); padding: 8px; border: 1px solid #c9d2de; border-radius: 6px; }
+  .bugs li { margin: 6px 0; }
+  .bst { font-size: 12px; padding: 1px 6px; border-radius: 4px; margin-left: 6px; white-space: nowrap; }
+  .bst.fixlater { background: #fde8e6; color: #9b1c12; } .bst.open { background: #fff4d6; color: #7a5a00; }
+  .bst.term, .bst.known { background: #eef1f5; color: #3d4a5c; } .bst.yours { background: #e5f0ff; color: #1f5fbf; }
   .row { display: flex; gap: 12px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
   .hint { color: var(--muted); font-size: 13px; }
   button { background: var(--accent); color: #fff; border: 0; border-radius: 8px;
@@ -99,6 +106,17 @@
   <textarea id="lines" spellcheck="false"
     placeholder="2026 Dec 12 09:41:07 LEAF01 %ETHPORT-5-IF_DOWN_LINK_FAILURE: Interface Ethernet1/49 is down (Link failure)"></textarea>
   <p class="hint">Tip: replace customer IP addresses and device names before pasting. They are not needed for matching.</p>
+
+  <div class="row device">
+    <div><label for="ver">NX-OS version (for related bugs)</label>
+      <input id="ver" list="vers" autocomplete="off" placeholder="e.g. 9.3(16); empty = from show version in the text"></div>
+    <div><label for="model">Switch model (optional)</label>
+      <input id="model" list="models" autocomplete="off" placeholder="e.g. N9K-C93180YC-FX"></div>
+  </div>
+  <datalist id="vers"><option>9.3(9)</option><option>9.3(16)</option><option>10.2(5)</option><option>10.2(7)</option><option>10.6(4)</option></datalist>
+  <datalist id="models"><option>N9K-C93180YC-EX</option><option>N9K-C93180YC-FX</option><option>N9K-C93180YC-FX3</option>
+    <option>N9K-C93240YC-FX2</option><option>N9K-C93360YC-FX2</option><option>N9K-C9336C-FX2</option>
+    <option>N9K-C9348GC-FXP</option><option>N9K-C9348GC-FX3</option></datalist>
 
   <div class="row">
     <button id="go">Explain</button>
@@ -206,6 +224,31 @@
       '<span><i style="background:#b58100"></i>sev 4</span><span><i style="background:#5b6b80"></i>sev 5–7</span></div></div>';
   }
 
+  var BUG_STATUS = {
+    affects_fixed_later: ['fixlater', function (b) { return 'affects you · fixed in ' + b.fixed_in; }],
+    possibly_open: ['open', function () { return 'possibly open in this version'; }],
+    terminated: ['term', function () { return 'closed by Cisco without a fix'; }],
+    known_issue: ['known', function () { return 'known issue'; }]
+  };
+
+  function renderBugs(b) {
+    if (!b) return '<p class="hint">Related Cisco bugs: enter the NX-OS version to check them.</p>';
+    var head = '<b>Possibly related Cisco bugs</b> <span class="hint">for NX-OS ' + esc(b.version) +
+      (b.model ? ', ' + esc(b.model) : '') + '</span>';
+    if (!b.items.length) return '<div class="acts bugs">' + head + '<p class="hint">None found for this version.</p></div>';
+    var items = b.items.map(function (x) {
+      var st = BUG_STATUS[x.status] || ['known', function () { return x.status; }];
+      return '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener"><span class="code">' + esc(x.id) + '</span></a>' +
+        '<span class="bst ' + st[0] + '">' + esc(st[1](x)) + '</span>' +
+        (x.your_platform ? '<span class="bst yours">your platform</span>' : '') +
+        (x.severity ? '<span class="bst known">sev ' + esc(x.severity) + '</span>' : '') +
+        '<br>' + esc(x.headline) +
+        '<br><span class="hint">' + esc(x.codes.join(', ')) + (x.how === 'code' ? ' · the bug quotes this message' : ' · similar description') +
+        (x.workaround && !/^(none|n\/a|na)\.?$/i.test(x.workaround.trim()) ? ' · workaround: ' + esc(x.workaround) : '') + '</span></li>';
+    }).join('');
+    return '<div class="acts bugs">' + head + '<ul>' + items + '</ul><p class="hint">' + esc(b.note) + '</p></div>';
+  }
+
   function renderSummary(s, version, results) {
     if (!s) return '';
     var period = s.period && s.period.first ? esc(s.period.first) + ' – ' + esc(s.period.last) : 'no timestamps';
@@ -225,6 +268,7 @@
       return '<li><span class="code">' + esc(a.code) + '</span>: ' + esc(a.action) + '</li>';
     }).join('');
     var notes = (s.notes || []).map(function (n) { return '<div class="note">' + esc(n) + '</div>'; }).join('');
+    var bugs = renderBugs(s.bugs);
     return '<div class="card summary">' +
       '<h2>Summary' + (s.headline ? ': ' + esc(s.headline) : '') + '</h2>' +
       '<div class="meta">' + esc(s.records) + ' records · ' + esc(s.recognized) + ' recognized · ' +
@@ -233,7 +277,7 @@
       themes + renderTimeline(results) +
       '<table><tr><th>Message</th><th>Sev</th><th>Count</th><th>When</th></tr>' + rows + '</table>' +
       (actions ? '<div class="acts"><b>Actions from the messages</b><ul>' + actions + '</ul></div>' : '') +
-      notes + '<p class="hint">' + esc(s.disclaimer) + '</p></div>';
+      bugs + notes + '<p class="hint">' + esc(s.disclaimer) + '</p></div>';
   }
 
   function render(data) {
@@ -272,7 +316,8 @@
     fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': key },
-      body: JSON.stringify({ text: linesEl.value, k: 3 })
+      body: JSON.stringify({ text: linesEl.value, k: 3,
+        version: document.getElementById('ver').value.trim(), model: document.getElementById('model').value.trim() })
     }).then(function (resp) {
       if (!resp.ok) throw new Error(errorText(resp.status));
       return resp.json();

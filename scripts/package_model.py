@@ -1,7 +1,7 @@
 """Evaluate the matcher and, if it passes the gate, build build/model.tar.gz.
 
 Layout expected by the SageMaker scikit-learn container:
-    catalog.json, model_meta.json, code/inference.py, code/matcher.py
+    catalog.json, bugs.json, model_meta.json, code/inference.py, code/matcher.py, code/summarize.py, code/bugs.py
 
 Usage (from repo root):  python scripts/package_model.py [--version v1] [--min-top1 0.80]
 """
@@ -36,11 +36,17 @@ if not dataset.exists():
     sys.exit('data/nxos_syslog.json not found. Download it first:\n'
              '  aws s3 cp s3://nxos-syslog-data-220147487199/nxos_syslog.json data/nxos_syslog.json')
 data_sha256 = hashlib.sha256(dataset.read_bytes()).hexdigest()
+bugs_kb = ROOT / 'data/nxos-bugs-kb.json'
+if not bugs_kb.exists():
+    sys.exit('data/nxos-bugs-kb.json not found. Download it first:\n'
+             '  aws s3 cp s3://nxos-syslog-data-220147487199/bugs/nxos-bugs-kb.json data/nxos-bugs-kb.json')
+bugs_sha256 = hashlib.sha256(bugs_kb.read_bytes()).hexdigest()
 rows = json.loads(dataset.read_text(encoding='utf-8'))
 
-MODEL_INPUTS = ['src/matcher.py', 'src/summarize.py', 'inference/inference.py']
+MODEL_INPUTS = ['src/matcher.py', 'src/summarize.py', 'src/bugs.py', 'inference/inference.py']
 if args.version == 'auto':
     h = hashlib.sha256(data_sha256.encode())
+    h.update(bugs_sha256.encode())
     for f in MODEL_INPUTS:  # normalise line endings: Windows checkout and Linux CI must agree
         h.update((ROOT / f).read_bytes().replace(b'\r\n', b'\n'))
     args.version = 'c-' + h.hexdigest()[:10]
@@ -54,6 +60,11 @@ if (report['A_exact_code_top1'] < 0.99 or report['B_no_code_top1'] < args.min_to
         or not report.get('E_wrapped_lines_rejoined', False)
         or not report.get('F_cli_prompt_skipped', False)):
     sys.exit(f'Evaluation gate FAILED: {report}')
+subprocess.run([sys.executable, 'src/evaluate_bugs.py'], cwd=ROOT, check=True)
+bug_report = json.loads((ROOT / 'data/eval_bugs.json').read_text())
+if (bug_report['G1_quoted_line_recall_at5'] < 0.95 or bug_report['G2_benign_false_positives'] > 0
+        or bug_report['G3_status_failures'] or bug_report['G4_platform_failures']):
+    sys.exit(f'Bug gate FAILED: {bug_report}')
 print('Evaluation gate passed')
 
 # 3. artifact
@@ -64,10 +75,13 @@ shutil.copy(ROOT / 'data/catalog.json', build / 'model')
 shutil.copy(ROOT / 'inference/inference.py', build / 'model/code')
 shutil.copy(ROOT / 'src/matcher.py', build / 'model/code')
 shutil.copy(ROOT / 'src/summarize.py', build / 'model/code')
+shutil.copy(ROOT / 'src/bugs.py', build / 'model/code')
+shutil.copy(bugs_kb, build / 'model/bugs.json')
 (build / 'model/model_meta.json').write_text(json.dumps({
     'version': args.version,
     'data': {'file': 'nxos_syslog.json', 'sha256': data_sha256, 'rows': len(rows)},
-    'eval': report}, indent=1))
+    'bugs': {'file': 'bugs/nxos-bugs-kb.json', 'sha256': bugs_sha256, 'n': bug_report['bugs_in_kb']},
+    'eval': report, 'eval_bugs': {k: v for k, v in bug_report.items() if k != 'G2_details'}}, indent=1))
 # Deterministic archive (fixed mtimes/owners, gzip header without timestamp): the same inputs give
 # the same bytes, so Terraform sees no change and does not redeploy the endpoint.
 def _reset(ti):

@@ -26,6 +26,7 @@ concurrency:
 env:
   AWS_REGION: eu-north-1
   DATA_URI: s3://nxos-syslog-data-220147487199/nxos_syslog.json
+  BUGS_URI: s3://nxos-syslog-data-220147487199/bugs/nxos-bugs-kb.json
 
 jobs:
   deploy:
@@ -47,8 +48,10 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Fetch dataset (versioned S3 bucket)
-        run: aws s3 cp "$DATA_URI" data/nxos_syslog.json --only-show-errors
+      - name: Fetch dataset and bug KB (private versioned S3 bucket, never in git)
+        run: |
+          aws s3 cp "$DATA_URI" data/nxos_syslog.json --only-show-errors
+          aws s3 cp "$BUGS_URI" data/nxos-bugs-kb.json --only-show-errors
 
       - name: Evaluation gate + build model artifact
         id: build

@@ -6,16 +6,24 @@ depend on the scikit-learn version used on the developer machine.
 
 Request (application/json):
     {"text": "<pasted log fragment>", "k": 3}   - wrapped lines are re-joined, a summary is added
+    optional "version": "9.3(16)" and "model": "N9K-C93180YC-FX" - add possibly related Cisco bugs
+    (the version can also be found in the text, e.g. "NXOS: version 9.3(16)" from show version)
     {"lines": ["<syslog line or free text>", ...], "k": 3}   - one match per line (v1 behaviour)
 Response (application/json): {"model_version": "...", "results": [<match>, ...], "summary": {...}}
 """
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
 from summarize import split_records, apply_curated, summarize  # noqa: E402
+from bugs import BugMatcher  # noqa: E402
+
+SHOWVER_RE = re.compile(r'(?:NXOS|system|NX-OS)[:\s]+version\s+(\d+\.\d+\(\d+[a-z]?\))', re.I)
+VERSION_RE = re.compile(r'^\d+\.\d+\(\d+[a-z]?\)$')
+MODEL_RE = re.compile(r'^N9K-C9[0-9A-Z]+-[A-Z0-9]+$')
 
 LOW_CONFIDENCE = float(os.environ.get('LOW_CONFIDENCE', '0.30'))
 
@@ -25,13 +33,21 @@ def model_fn(model_dir):
         catalog = json.load(f)
     meta_path = os.path.join(model_dir, 'model_meta.json')
     meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}
-    return {'matcher': Matcher(catalog), 'meta': meta}
+    bugs_path = os.path.join(model_dir, 'bugs.json')
+    bugs = BugMatcher.load(bugs_path) if os.path.exists(bugs_path) else None
+    return {'matcher': Matcher(catalog), 'bugs': bugs, 'meta': meta}
 
 
 def input_fn(body, content_type):
     if content_type != 'application/json':
         raise ValueError(f'Unsupported content type: {content_type}')
     data = json.loads(body)
+    version = str(data.get('version') or '').strip()
+    if not VERSION_RE.match(version):
+        m = SHOWVER_RE.search(data.get('text') or '')
+        version = m.group(1) if m else ''
+    model = str(data.get('model') or '').strip().upper()
+    model = model if MODEL_RE.match(model) else ''
     if isinstance(data.get('text'), str):
         lines = split_records(data['text'])
     else:
@@ -39,7 +55,7 @@ def input_fn(body, content_type):
         lines = [l for l in lines if isinstance(l, str) and l.strip()][:200]
     if not lines:
         raise ValueError('Provide "text": "..." or "lines": [..]')
-    return {'lines': lines, 'k': int(data.get('k', 3))}
+    return {'lines': lines, 'k': int(data.get('k', 3)), 'version': version, 'model': model}
 
 
 def predict_fn(req, model):
@@ -50,8 +66,31 @@ def predict_fn(req, model):
         r = apply_curated(line, r)
         r['input'] = line
         out.append(r)
-    return {'model_version': model['meta'].get('version', 'dev'), 'results': out,
-            'summary': summarize(req['lines'], out)}
+    summary = summarize(req['lines'], out)
+    if model['bugs'] is not None and req['version']:
+        summary['bugs'] = related_bugs(model['bugs'], out, req['version'], req['model'])
+    return {'model_version': model['meta'].get('version', 'dev'), 'results': out, 'summary': summary,
+            'device': {'version': req['version'] or None, 'model': req['model'] or None}}
+
+
+def related_bugs(bm, results, version, model, top=8):
+    """Bugs for the whole fragment: per record matches, merged by bug id."""
+    merged = {}
+    for r in results:
+        best = (r.get('results') or [{}])[0]
+        if r.get('needs_review') or not best.get('code'):
+            continue                       # do not hang bugs on a guess
+        text = r['input'] + ' ' + best.get('explanation', '')
+        for b in bm.match(best['code'], text, version, [model] if model else []):
+            e = merged.setdefault(b['id'], dict(b, records=0, codes=[]))
+            e['records'] += 1
+            if best['code'] not in e['codes']:
+                e['codes'].append(best['code'])
+            e['score'] = max(e['score'], b['score'])
+    out = sorted(merged.values(), key=lambda b: (b['how'] != 'code', -b['score']))[:top]
+    return {'version': version, 'model': model or None, 'items': out,
+            'note': 'Possible matches from Cisco release notes and Bug Search Tool; check the bug in BST '
+                    'before acting. Status is for the stated NX-OS version.'}
 
 
 def output_fn(prediction, accept):
