@@ -26,7 +26,8 @@
   textarea { min-height: 170px; resize: vertical; }
   .device { display: flex; gap: 16px; flex-wrap: wrap; }
   .device > div { flex: 1 1 240px; }
-  .device input { width: 100%; box-sizing: border-box; font: 14px/1.4 var(--mono); padding: 8px; border: 1px solid #c9d2de; border-radius: 6px; }
+  .device .other { margin-top: 6px; }
+  .device select, .device input { width: 100%; box-sizing: border-box; font: 14px/1.4 var(--mono); padding: 8px; border: 1px solid #c9d2de; border-radius: 6px; }
   .bugs li { margin: 6px 0; }
   .bst { font-size: 12px; padding: 1px 6px; border-radius: 4px; margin-left: 6px; white-space: nowrap; }
   .bst.fixlater { background: #fde8e6; color: #9b1c12; } .bst.open { background: #fff4d6; color: #7a5a00; }
@@ -109,14 +110,22 @@
 
   <div class="row device">
     <div><label for="ver">NX-OS version (for related bugs)</label>
-      <input id="ver" list="vers" autocomplete="off" placeholder="e.g. 9.3(16); empty = from show version in the text"></div>
+      <select id="ver">
+        <option value="">from "show version" in the text</option>
+        <option>9.3(9)</option><option>9.3(16)</option><option>10.2(5)</option><option>10.2(7)</option><option>10.6(4)</option>
+        <option value="other">other…</option>
+      </select>
+      <input id="ver-other" class="other" autocomplete="off" placeholder="e.g. 10.2(6)" hidden></div>
     <div><label for="model">Switch model (optional)</label>
-      <input id="model" list="models" autocomplete="off" placeholder="e.g. N9K-C93180YC-FX"></div>
+      <select id="model">
+        <option value="">not specified (no platform filter)</option>
+        <option>N9K-C93180YC-EX</option><option>N9K-C93180YC-FX</option><option>N9K-C93180YC-FX3</option>
+        <option>N9K-C93240YC-FX2</option><option>N9K-C93360YC-FX2</option><option>N9K-C9336C-FX2</option>
+        <option>N9K-C9348GC-FXP</option><option>N9K-C9348GC-FX3</option>
+        <option value="other">other…</option>
+      </select>
+      <input id="model-other" class="other" autocomplete="off" placeholder="e.g. N9K-C93108TC-FX" hidden></div>
   </div>
-  <datalist id="vers"><option>9.3(9)</option><option>9.3(16)</option><option>10.2(5)</option><option>10.2(7)</option><option>10.6(4)</option></datalist>
-  <datalist id="models"><option>N9K-C93180YC-EX</option><option>N9K-C93180YC-FX</option><option>N9K-C93180YC-FX3</option>
-    <option>N9K-C93240YC-FX2</option><option>N9K-C93360YC-FX2</option><option>N9K-C9336C-FX2</option>
-    <option>N9K-C9348GC-FXP</option><option>N9K-C9348GC-FX3</option></datalist>
 
   <div class="row">
     <button id="go">Explain</button>
@@ -129,6 +138,7 @@
   <footer>Catalog: NX-OS 9.3(10) + routing 9.3(5), BGP and others from 10.4(4)M routing reference.
     "Needs review" means no close match was found. Check the Cisco documentation.
     "Curated" texts are written for this tool (generic daemon messages), not taken from Cisco.<br>
+    Related bugs: Nexus 9000 NX-OS release notes 9.3, 10.2, 10.6 and manual checks in Cisco Bug Search Tool, Dec 2026.<br>
     How it works: <a href="https://github.com/tdm925/nxos-syslog-mlops" target="_blank" rel="noopener">github.com/tdm925/nxos-syslog-mlops</a></footer>
 </main>
 
@@ -305,6 +315,19 @@
       '<details class="lines"><summary>Details per record (' + (data.results || []).length + ')</summary>' + cards + '</details>';
   }
 
+  // version / model: a list of the usual values plus "other…" for free input
+  function pick(id) {
+    var sel = document.getElementById(id);
+    return (sel.value === 'other' ? document.getElementById(id + '-other').value : sel.value).trim();
+  }
+  ['ver', 'model'].forEach(function (id) {
+    document.getElementById(id).addEventListener('change', function (e) {
+      var other = document.getElementById(id + '-other');
+      other.hidden = e.target.value !== 'other';
+      if (!other.hidden) other.focus();
+    });
+  });
+
   goEl.addEventListener('click', function () {
     var key = keyEl.value.trim(), lines = getLines();
     if (!key) { setStatus('err', 'Enter your API key.'); return; }
@@ -317,7 +340,7 @@
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': key },
       body: JSON.stringify({ text: linesEl.value, k: 3,
-        version: document.getElementById('ver').value.trim(), model: document.getElementById('model').value.trim() })
+        version: pick('ver'), model: pick('model') })
     }).then(function (resp) {
       if (!resp.ok) throw new Error(errorText(resp.status));
       return resp.json();
