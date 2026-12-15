@@ -176,7 +176,7 @@
     if (status === 429) return 'Too many requests or the daily quota is used up. Try again later.';
     if (status === 504 || status === 502 || status === 503)
       return 'The model is starting up (cold start). Wait a few seconds and press Explain again.';
-    if (status === 400) return 'The request was rejected. Check the input.';
+    if (status === 400) return 'The request was rejected (HTTP 400).';
     return 'Unexpected error (HTTP ' + status + ').';
   }
 
@@ -336,14 +336,27 @@
 
     goEl.disabled = true; resultsEl.innerHTML = '';
     setStatus('info', 'Matching… the first request after a pause can take up to 20 seconds.');
-    fetch(API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': key },
-      body: JSON.stringify({ text: linesEl.value, k: 3,
-        version: pick('ver'), model: pick('model') })
+    var body = JSON.stringify({ text: linesEl.value, k: 3, version: pick('ver'), model: pick('model') });
+    function call() {
+      return fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+        body: body
+      });
+    }
+    // The first request after a pause can fail while the serverless endpoint wakes up: retry once.
+    var RETRY = [400, 424, 500, 502, 503, 504];
+    call().then(function (resp) {
+      if (resp.ok || RETRY.indexOf(resp.status) === -1) return resp;
+      setStatus('info', 'The model is waking up after a pause, trying again…');
+      return new Promise(function (r) { setTimeout(r, 3000); }).then(call);
     }).then(function (resp) {
-      if (!resp.ok) throw new Error(errorText(resp.status));
-      return resp.json();
+      if (resp.ok) return resp.json();
+      return resp.text().then(function (t) {
+        var msg = '';
+        try { var j = JSON.parse(t); msg = j.message || j.Message || j.ErrorCode || ''; } catch (e) { msg = t; }
+        throw new Error(errorText(resp.status) + (msg ? ' Server says: ' + String(msg).slice(0, 300) : ''));
+      });
     }).then(function (data) {
       setStatus('', ''); render(data);
     }).catch(function (e) {
