@@ -58,7 +58,8 @@ subprocess.run([sys.executable, 'src/evaluate.py'], cwd=ROOT, check=True)
 report = json.loads((ROOT / 'data/eval_report.json').read_text())
 if (report['A_exact_code_top1'] < 0.99 or report['B_no_code_top1'] < args.min_top1
         or not report.get('E_wrapped_lines_rejoined', False)
-        or not report.get('F_cli_prompt_skipped', False)):
+        or not report.get('F_cli_prompt_skipped', False)
+        or not report.get('H_mcelog_variants_curated', False)):
     sys.exit(f'Evaluation gate FAILED: {report}')
 subprocess.run([sys.executable, 'src/evaluate_bugs.py'], cwd=ROOT, check=True)
 bug_report = json.loads((ROOT / 'data/eval_bugs.json').read_text())

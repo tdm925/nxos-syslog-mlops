@@ -10,7 +10,7 @@ from datetime import datetime
 RECORD_START = re.compile(r'^(\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}'
                           r'|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|%[A-Z])')
 # CLI prompt with a command, e.g. "LEAF01# show logging logfile | i mcelog" or "sw(config)> ...".
-PROMPT_RE = re.compile(r'^[A-Za-z0-9_.\-]+(\([^)]*\))?[#>]\s*\S')
+PROMPT_RE = re.compile(r'^[A-Za-z0-9_.\-]+(\([^)]*\))?[#>](\s*\S|\s*$)')   # prompt with a command, or a bare prompt
 TS_RE = re.compile(r'^(?:(\d{4})\s+)?([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}:\d{2}:\d{2})(?:\.\d+)?\s+(\S+)?')
 
 
@@ -61,6 +61,15 @@ CURATED = [
                        'that crossed a 24-hour threshold. Same root cause as DEVICE_TEST MCE_* messages.',
         'action': 'Correlate with DEVICE_TEST-*-MCE_* messages. If the count keeps growing, collect '
                   "'show tech-support details' and open a Cisco TAC case.",
+    },
+    {
+        'id': 'MCELOG_SOCKET_THRESHOLD',
+        'pattern': re.compile(r'socket memory error count\s*\d*\s*exceeded threshold', re.I),
+        'explanation': 'The Linux mcelog daemon reports memory errors counted per CPU socket ("fallback" '
+                       'when the exact DIMM could not be identified) that crossed the 24-hour threshold. '
+                       'Same family as the corrected memory error threshold messages.',
+        'action': 'Correlate with DEVICE_TEST-*-MCE_* and other mcelog messages. If the count keeps growing, '
+                  "collect 'show tech-support details' and open a Cisco TAC case.",
     },
     {
         'id': 'MCELOG_LOCATION',

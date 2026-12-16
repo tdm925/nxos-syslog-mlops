@@ -51,7 +51,7 @@ conf_new = [m.match(line(e, False))['confidence'] for e in random.sample(new, mi
 conf_known = [r['confidence'] for r in B]
 
 # E. pasted fragments: terminal wraps long lines at a fixed width, often mid-word
-from summarize import split_records
+from summarize import split_records, apply_curated
 frag = [line(e) for e in random.sample(cat, 300)]
 wrapped = '\n'.join(part for l in frag for part in [l[i:i + 140] for i in range(0, len(l), 140)])
 joined = split_records(wrapped, limit=1000)
@@ -64,6 +64,22 @@ session = wrap(cmd) + [p for l in frag[:20] for p in wrap(l)] + ['LEAF-TEST-01(c
           [p for l in frag[20:40] for p in wrap(l)]
 F_ok = split_records('\n'.join(session), limit=1000) == frag[:40]
 
+# H. real mcelog wordings seen in the field go to curated rules, not to a look-alike catalog entry
+H_LINES = {
+    '2024 Aug 14 07:18:44.018 LEAF-TEST-01 %DAEMON-3-SYSTEM_MSG: Fallback Socket memory error count 79 '
+    'exceeded threshold: 175 in 24h - mcelog': 'MCELOG_SOCKET_THRESHOLD',
+    '2024 Aug 14 07:18:44.019 LEAF-TEST-01 %DAEMON-3-SYSTEM_MSG: Location: SOCKET:0 CHANNEL:? DIMM:? [] '
+    '- mcelog': 'MCELOG_LOCATION',
+}
+H_ok = all(rule in apply_curated(l, m.match(l))['results'][0]['code'] for l, rule in H_LINES.items())
+# the same lines pasted from a terminal: wrapped mid-word, a command prompt before and a bare prompt after
+H_paste = ('LEAF-TEST-01#  sh logg last 5000 | i mce\n'
+           '2024 Aug 14 07:18:44.018 LEAF-TEST-01 %DAEMON-3-SYSTEM_MSG: Fallback Socket memory error count 79 \n'
+           'exceeded threshold: 175 in 24\nh - mcelog\n'
+           '2024 Aug 14 07:18:44.019 LEAF-TEST-01 %DAEMON-3-SYSTEM_MSG: Location: SOCKET:0 CHANNEL:? DIMM:? [] - mcelog\n'
+           'LEAF-TEST-01#')
+H_ok = H_ok and split_records(H_paste) == list(H_LINES)
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -74,6 +90,7 @@ report = {
     'D_conf_median_new_in_10.4': round(float(np.median(conf_new)), 3),
     'E_wrapped_lines_rejoined': bool(E_ok),
     'F_cli_prompt_skipped': bool(F_ok),
+    'H_mcelog_variants_curated': bool(H_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

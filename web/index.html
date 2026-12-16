@@ -24,6 +24,8 @@
     width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
     background: var(--card); font: 14px/1.45 var(--mono); color: var(--text); }
   textarea { min-height: 170px; resize: vertical; }
+  .keyrow { margin-top: 0; }
+  .keyrow #key { width: 50%; flex: 0 1 50%; min-width: 220px; }
   .device { display: flex; gap: 16px; flex-wrap: wrap; }
   .device > div { flex: 1 1 240px; }
   .device .other { margin-top: 6px; }
@@ -94,12 +96,11 @@
     </svg>
     <div><h1>NX-OS syslog explainer</h1><div class="tag">Nexus 9000 · System Messages Reference · summary of a log fragment</div></div>
   </header>
-  <p class="sub">Paste Nexus 9000 syslog lines (or describe a symptom in words). Each line is matched
-     to the Cisco System Messages Reference: explanation and recommended action.</p>
+  <p class="sub">Paste Nexus 9000 syslog lines (or describe a symptom in words).</p>
 
   <label for="key">API key</label>
-  <input id="key" type="password" autocomplete="off" placeholder="your personal key">
-  <div class="row">
+  <div class="row keyrow">
+    <input id="key" type="password" autocomplete="off" placeholder="your personal key">
     <label class="remember"><input id="remember" type="checkbox"> Remember the key in this browser</label>
   </div>
 
@@ -112,7 +113,7 @@
     <div><label for="ver">NX-OS version (for related bugs)</label>
       <select id="ver">
         <option value="">from "show version" in the text</option>
-        <option>9.3(9)</option><option>9.3(16)</option><option>10.2(5)</option><option>10.2(7)</option><option>10.6(4)</option>
+        <option selected>9.3(9)</option><option>9.3(16)</option><option>10.2(5)</option><option>10.2(7)</option><option>10.6(4)</option>
         <option value="other">other…</option>
       </select>
       <input id="ver-other" class="other" autocomplete="off" placeholder="e.g. 10.2(6)" hidden></div>
