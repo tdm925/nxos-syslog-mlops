@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
-from summarize import split_records, apply_curated, summarize, is_ok  # noqa: E402
+from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
 
 SHOWVER_RE = re.compile(r'(?:NXOS|system|NX-OS)[:\s]+version\s+(\d+\.\d+\(\d+[a-z]?\))', re.I)
@@ -54,7 +54,7 @@ def input_fn(body, content_type):
         m = MODEL_IN_TEXT.search(data.get('text') or '')
         model = m.group(0).upper() if m else ''
     if isinstance(data.get('text'), str):
-        lines = split_records(data['text'])
+        lines = split_records(data['text'], limit=5000)   # routine kernel lines do not count toward MAX_RECORDS
     else:
         lines = data.get('lines') or ([data['line']] if 'line' in data else [])
         lines = [l for l in lines if isinstance(l, str) and l.strip()][:200]
@@ -64,25 +64,47 @@ def input_fn(body, content_type):
     panic = {k: v for k, v in (('id', re.search(r'Panic#\d+', raw)), ('at', re.search(r'STACK TRACE GENERATED AT\s+([^\n]+)', raw)))
              if v}
     panic = {k: (v.group(1) if k == 'at' else v.group(0)).strip() for k, v in panic.items()}
+    if panic:
+        panic['parts'] = sorted({int(x) for x in re.findall(r'Panic#\d+\s+Part(\d+)', raw, re.I)})
     return {'lines': lines, 'k': int(data.get('k', 3)), 'version': version, 'model': model, 'panic': panic}
 
 
+MAX_RECORDS = 200   # records matched against the catalog per request
+
+
 def predict_fn(req, model):
-    out = []
+    out, lines, matched, skipped = [], [], 0, 0
     for line in req['lines']:
-        r = model['matcher'].match(line, req['k'])
-        r['needs_review'] = r['method'] == 'similarity' and r['confidence'] < LOW_CONFIDENCE
-        r = apply_curated(line, r)
+        r = classify_kernel(line)          # kernel lines are never matched against the Cisco catalog
+        if r is None:
+            if matched >= MAX_RECORDS:
+                skipped += 1
+                continue
+            matched += 1
+            r = model['matcher'].match(line, req['k'])
+            r['needs_review'] = r['method'] == 'similarity' and r['confidence'] < LOW_CONFIDENCE
+            r = apply_curated(line, r)
         r['input'] = line
         out.append(r)
-    summary = summarize(req['lines'], out)
+        lines.append(line)
+    summary = summarize(lines, out)
+    if skipped:
+        summary.setdefault('notes', []).append(f'Only the first {MAX_RECORDS} log records were analysed; '
+                                               f'{skipped} more were skipped. Paste a shorter fragment.')
+    out = [r for r in out if not is_routine_kernel(r)]   # the page does not need a card per boot line
     if req.get('panic'):
         p = req['panic']
         summary.setdefault('notes', []).insert(0,
             'This fragment comes from an OBFL kernel stack trace (' + p.get('id', 'panic record') +
             (', generated ' + p['at'] if p.get('at') else '') + '): the switch had a kernel panic. '
-            'The lines are what the kernel logged before it; the panic reason is in other parts of the same record. '
+            'The lines are kernel messages saved in that record; the panic reason may be in other parts of it. '
             "Check the full 'show logging onboard stack-trace' and 'show system reset-reason'.")
+        up = [float(m.group(1)) for m in (re.match(r'^(?:<\d>)?\[\s*([\d.]+)\]', l) for l in lines) if m]
+        if up and max(up) < 300:
+            summary['notes'].insert(1, 'Kernel uptime in this fragment is ' + f'{min(up):.1f}–{max(up):.1f} s'
+                                    + (' (parts ' + ', '.join(map(str, p['parts'])) + ')' if p.get('parts') else '')
+                                    + ': these are boot messages of that run, not the moments before the panic. '
+                                    'Paste the other parts of the same Panic record to see what happened before it.')
     if model['bugs'] is not None and req['version']:
         summary['bugs'] = related_bugs(model['bugs'], out, req['version'], req['model'])
     return {'model_version': model['meta'].get('version', 'dev'), 'results': out, 'summary': summary,

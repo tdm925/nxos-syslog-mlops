@@ -1,9 +1,11 @@
 # nxos-syslog-mlops
 
-**Paste a Cisco Nexus syslog fragment, get what it means and what to do.**
+**Paste a Cisco Nexus log fragment, get what it means and what to do.**
 A small production ML service for a network support team: it matches NX-OS syslog lines to the
-Cisco System Messages Reference and summarises the whole fragment. Built to practise the
-MLOps engineer role end to end on AWS: data, evaluation gate, serverless inference, IaC, CI/CD.
+Cisco System Messages Reference, decodes Linux kernel machine-check errors from OBFL stack traces
+and console output, links messages to known Cisco bugs for the device's NX-OS version and summarises
+the whole fragment. Built to practise the MLOps engineer role end to end on AWS: data, evaluation
+gate, serverless inference, IaC, CI/CD.
 
 ![Summary of a log fragment](docs/summary.png)
 
@@ -13,10 +15,11 @@ says when it is not sure instead of guessing.*
 
 ## Why
 
-Support engineers paste syslog from customer switches every day. Cisco documents each message
-(explanation + recommended action), but in thousands of pages per release, and real logs come
-wrapped, mixed with CLI prompts and with generic `DAEMON-*-SYSTEM_MSG` wrappers that are not
-documented at all. This tool answers in seconds; it is set up for three engineers with personal API keys.
+Support engineers paste logs from customer switches every day. Cisco documents each syslog message
+(explanation + recommended action), but in thousands of pages per release. Real logs are messier:
+wrapped lines, CLI prompts, records glued together in a forwarded e-mail, generic `DAEMON-*-SYSTEM_MSG`
+wrappers, and Linux kernel output (`<7>[58873454.159] EDAC ...`) from `show logging onboard` that no
+Cisco reference covers. This tool answers in seconds; it is set up for three engineers with personal API keys.
 
 ## Architecture
 
@@ -49,9 +52,24 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | D | confidence: known vs. unknown (10.4-only) messages | median 0.46 vs 0.20 → `needs_review` threshold 0.30 |
 | E | 300 records wrapped at 140 chars → re-joined exactly | pass |
 | F | CLI session with prompts → only log records kept | pass |
+| H | real mcelog wordings → curated rules; severity from the code, not from a hostname like `SW-6-314` | pass |
+| I | kernel EDAC lines from an OBFL stack trace → one record per machine-check event, status decoded | pass |
+| J | records glued without line breaks (forwarded e-mail) → split | pass |
+| K | boot console: `*_OK` messages not counted as problems, inner `<<%CODE>>` used, `mce: [Hardware Error]` decoded | pass |
+| L | kernel boot output → grouped by kernel level, not matched to the catalog; `panic=5` / `mtdoops` are not problems | pass |
 
-On a real 48-record fragment: 47/47 records recognised, 0 need review (after the fix found by
-that very fragment, see Versions).
+Related bugs (`src/evaluate_bugs.py`), same gate:
+
+| Test | What | Result |
+|---|---|---|
+| G1 | a syslog line quoted in a bug finds that bug in the top 5 (optimistic: query taken from the bug text) | 121/121 |
+| G2 | ordinary messages (interface up, config, LLDP) on four NX-OS versions → no bugs | 0 false positives |
+| G3 | version status of bugs checked by hand in Cisco Bug Search Tool | all correct |
+| G4 | platform filter: other platforms hidden, the right Nexus 9300 families shown | all correct |
+
+Tests H–L each come from a real fragment from work that the earlier tests did not catch
+(memory-error cases: mcelog thresholds, OBFL panic records, a boot console log). Every fix is pinned by
+a gate test with the device name replaced.
 
 ## Who did what
 
@@ -66,7 +84,7 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 
 | # | Item | Value | Blocker / prerequisite |
 |---|---|---|---|
-| 1 | **Known bugs per message + NX-OS version** via Cisco Bug API (product, affected release, keywords); cached in S3; "Possibly related bugs" block; gate test for match quality | The answer experienced engineers wait days for from TAC | Support API access (PSS/SNTC role on the CCO ID). Cisco API terms forbid redistribution: internal use only, never in this public repo |
+| 1 | ~~Known bugs per message + NX-OS version~~ **done**: bug list from public NX-OS release notes (Open/Resolved/Known issues) + manual checks in Bug Search Tool; version- and platform-aware "Possibly related bugs" block; gate G1–G4. Cisco Bug API would give fuller data but needs a PSS/SNTC role | The answer experienced engineers wait days for from TAC | Internal use only: the bug list lives in the private data bucket, never in this repo |
 | 2 | **Similar past cases** from our own closed tickets: export → anonymise → similarity search | Team knowledge nobody else has | Ticket export and company approval; reliable anonymisation of customer data |
 | 3 | **LLM summary** (Bedrock) on top of the rule-based summary, grounded in catalog + bugs; evaluation set of real fragments | Coherent "probable cause and next steps" | Bedrock quotas on the account (support case open) |
 | 4 | **Model monitoring**: CloudWatch metrics for `needs_review` share, latency, invocations; alarm on growth of unknown messages (data drift) | Shows when the catalog stops matching reality | none |
@@ -83,8 +101,10 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 |---|---|
 | `src/parse.py` | raw Cisco page text -> `data/nxos_syslog.json` / `.csv` |
 | `src/matcher.py` | the model |
-| `src/summarize.py` | re-joins wrapped lines, curated rules for generic daemon messages, rule-based summary |
-| `src/evaluate.py` | synthetic test set + metrics -> `data/eval_report.json` |
+| `src/summarize.py` | splits a pasted fragment into records (wrapped, glued, CLI prompts, kernel lines), curated rules (mcelog, machine-check decode, status messages), rule-based summary |
+| `src/bugs.py` | related Cisco bugs: exact code + TF-IDF on bug text, NX-OS version status, platform filter |
+| `src/evaluate.py` | test set + metrics A–L -> `data/eval_report.json` |
+| `src/evaluate_bugs.py` | bug tests G1–G4 -> `data/eval_bugs.json` |
 | `scripts/package_model.py` | evaluation gate + `build/model.tar.gz` |
 | `inference/inference.py` | SageMaker handlers (`model_fn`, `predict_fn`, ...) |
 | `terraform/` | S3, IAM role, model, serverless endpoint, budget, 5XX alarm; `api.tf`: API Gateway with per-user API keys |
@@ -97,7 +117,7 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 
 1. AWS credentials via OIDC: role `github-ci-nxos-syslog`, trusted only for `repo:tdm925@37924477/nxos-syslog-mlops@1494828857:ref:refs/heads/main`
    (`iam/github-ci-trust-policy.json`). No access keys stored in GitHub.
-2. Dataset from the versioned bucket `nxos-syslog-data-*` (not in git).
+2. Dataset and bug list from the versioned bucket `nxos-syslog-data-*` (not in git).
 3. Evaluation gate + build. Version = `c-<hash of dataset + model code>`; the archive is byte-identical
    for identical inputs, so a push that does not change the model does not redeploy the endpoint.
 4. `terraform plan` + `apply` against the S3 remote state (`terraform/backend.tf`, native S3 locking).
@@ -136,10 +156,17 @@ Nexus 9000 System Messages Reference pages (9.3(10), routing 9.3(5), 10.4(4)M, r
 from cisco.com into a JSON file `{"raw": {"<source>": "<page text>"}}` and run
 `python src/parse.py <file>`.
 
+The bug list (`data/nxos-bugs-kb.json`) is collected from the Open / Resolved / Known issues tables of
+the public Nexus 9000 NX-OS release notes, plus a few bugs checked by hand in Cisco Bug Search Tool
+(status, severity, fixed releases). It is for internal use and is kept only in the private bucket.
+
 ## Public API
 
 `POST <api_url>` with header `x-api-key`, body `{"text": "<pasted log fragment>", "k": 3}`
-(v2: wrapped lines are re-joined, response has `summary`) or `{"lines": ["..."]}` (one match per line).
+(wrapped lines are re-joined, response has `summary`) or `{"lines": ["..."]}` (one match per line).
+Optional `"version": "9.3(16)"` and `"model": "N9K-C93180YC-FX"` add related bugs; without them the
+version is taken from `NXOS: version ...` and the model from an `N9K-...` string in the text.
+Up to 200 log records are matched per request; routine kernel lines do not count.
 One key per user (`api_users`), per-key limits: 2 req/s, 500 req/day. Request bodies are not logged.
 
 ```powershell
@@ -163,15 +190,32 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 | v1 | exact code lookup + TF-IDF similarity | A >= 0.99, B top-1 >= 0.80 |
 | v2 | pasted fragments: wrapped lines re-joined, curated rules for `DAEMON-*-SYSTEM_MSG` (mcelog), rule-based summary (groups, themes, actions, Cisco action/explanation conflicts) | + E: 300 synthetic records wrapped at 140 chars must re-join exactly |
 | c-a22e9939cb | CLI prompt lines (`host# show logging ...`) and text before the first record are skipped; found on a real 48-record fragment where the prompt became a "needs review" record | + F: a CLI session with prompts must yield exactly the log records |
+| c-13cb6faf91 | related Cisco bugs: release-notes bug list, NX-OS version status, platform filter; page fields for version and model | + G1–G4 |
+| c-25ffe5bb5d | real-log fixes: mcelog "Fallback Socket" rule, kernel EDAC/MCE lines folded and decoded, glued records split, inner `<<%CODE>>`, status `*_OK` messages, model from text | + H–K |
+| c-0aad4db270 | kernel lines never matched to the catalog: grouped by level, problems flagged by keywords; record limit counts only log records | + L |
 
 ## Known gaps
 
 - Templates with almost no text (e.g. `[chars]`) cannot be told apart without the code.
 - Messages missing from Cisco's references are matched to the nearest one with low confidence.
+- Kernel lines other than machine-check errors are only sorted into "routine" and "problem" (by level and
+  keywords such as panic, Oops, Call Trace); they are not explained.
+- The bug list comes from release notes: a bug "open" there can be fixed or closed later. Statuses checked
+  in Bug Search Tool override release notes, but only a few were checked by hand.
+- Wall time of kernel machine-check events is UTC (from the `TIME` field); NX-OS syslog time is the
+  device's local time.
 - A wrapped continuation that happens to start with a date or `%CODE` is taken as a new record.
 - The summary is rule-based: it groups and labels, it does not reason about causes (an LLM step could).
 
 ## Lessons learned
+
+- Real logs beat synthetic tests. Four real fragments from work in one day exposed seven gaps the
+  synthetic gate never saw: a hostname like `SW-6-314` read as a severity or a code, records glued in a
+  forwarded e-mail, the real code hidden in `<<%CODE>>`, "power supply ok" counted as a problem, kernel
+  boot lines matched to random catalog entries. Each fix now has a gate test built from that fragment.
+- The first request after a pause sometimes failed with HTTP 400 at API Gateway while SageMaker metrics
+  showed no error. The page now retries once after 3 s and shows the server's error text; an API Gateway
+  access log (status codes only, no bodies) would show where it fails.
 
 - First CI run: `Could not assume role with OIDC: Not authorized to perform sts:AssumeRoleWithWebIdentity`.
   Repositories created after July 15, 2026 get an immutable `sub` claim with numeric owner and repo IDs

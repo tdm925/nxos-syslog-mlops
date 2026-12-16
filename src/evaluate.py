@@ -51,7 +51,7 @@ conf_new = [m.match(line(e, False))['confidence'] for e in random.sample(new, mi
 conf_known = [r['confidence'] for r in B]
 
 # E. pasted fragments: terminal wraps long lines at a fixed width, often mid-word
-from summarize import split_records, apply_curated
+from summarize import split_records, apply_curated, classify_kernel
 frag = [line(e) for e in random.sample(cat, 300)]
 wrapped = '\n'.join(part for l in frag for part in [l[i:i + 140] for i in range(0, len(l), 140)])
 joined = split_records(wrapped, limit=1000)
@@ -128,6 +128,20 @@ K_ok = (K_codes[:5] == ['FW_APP-2-FIRMWARE_IMAGE_LOAD_SUCCESS (STATUS_OK)', 'PLA
                         'USBHSD-2-MOUNT', 'ASCII-CFG-2-CONF_CONTROL']
         and K_codes[5] == 'KERNEL (EDAC_MCE_MEMORY)' and 'corrected memory read error, channel 1' in K_recs[5])
 
+# L. kernel boot output from an OBFL stack trace: not matched against the catalog, grouped by level, no review,
+#    "panic=5" in the command line is not a problem; a real panic line is
+L_text = ('switch# show logging onboard stack-trace\n        STACK TRACE GENERATED AT Thu Feb  1 12:00:03 2024 UTC\n'
+          'Panic#1 Part7\n<6>[    0.000000] Initializing cgroup subsys cpuset\n'
+          '<6>[    0.000000] Command line:  console=ttyS0,9600n8nn  quiet  ksimg=bootflash:/nxos.9.3.9.bin rw root=/dev/ram0 pan\n'
+          'ic=5 quiet mtdparts=physmap-flash.0:512k(mtdoops) mtdoops.dump_oops=0\n<4>[    0.000000] ACPI: RSDP 0x000000007929F000 000024 (v02 ALASKA)\n'
+          '<7>[    0.000000] MTRR default type: write-back\nPanic#1 Part6\n'
+          '<6>[    0.239792] pci 0000:ff:1e.3: [Firmware Bug]: reg 0x10: invalid BAR (can\'t size)\n'
+          '<0>[  812.000000] Kernel panic - not syncing: Fatal exception\nswitch#')
+L_recs = split_records(L_text, limit=5000)
+L_codes = [classify_kernel(r)['results'][0]['code'] for r in L_recs]
+L_ok = (len(L_recs) == 6 and L_codes == ['KERNEL (info)', 'KERNEL (info)', 'KERNEL (warning)', 'KERNEL (debug)',
+                                         'KERNEL (info)', 'KERNEL (problem)'] and 'Part6' not in ' '.join(L_recs))
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -142,6 +156,7 @@ report = {
     'I_kernel_edac_folded_curated': bool(I_ok),
     'J_glued_records_split': bool(J_ok),
     'K_boot_log_ok_inner_mce': bool(K_ok),
+    'L_kernel_boot_lines_by_level': bool(L_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

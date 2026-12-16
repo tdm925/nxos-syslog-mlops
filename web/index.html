@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NX-OS syslog explainer</title>
+<title>NX-OS log explainer</title>
 <style>
   :root {
     --bg: #f6f7f9; --card: #fff; --text: #1d2430; --muted: #687385; --line: #dde2ea;
@@ -94,9 +94,9 @@
       <rect x="2" y="32" width="44" height="12" rx="4" fill="#e3e9f3"/>
       <rect x="6" y="36" width="8" height="4" rx="1" fill="#1f5fbf"/><rect x="16" y="36" width="24" height="4" rx="1" fill="#9aa7b8"/>
     </svg>
-    <div><h1>NX-OS syslog explainer</h1><div class="tag">Nexus 9000 · System Messages Reference · summary of a log fragment</div></div>
+    <div><h1>NX-OS log explainer</h1><div class="tag">Nexus 9000 · syslog, OBFL and kernel logs · related Cisco bugs</div></div>
   </header>
-  <p class="sub">Paste Nexus 9000 syslog lines (or describe a symptom in words).</p>
+  <p class="sub">Paste Nexus 9000 log lines: syslog, OBFL stack trace, kernel or console output (or describe a symptom in words).</p>
 
   <label for="key">API key</label>
   <div class="row keyrow">
@@ -138,7 +138,8 @@
 
   <footer>Catalog: NX-OS 9.3(10) + routing 9.3(5), BGP and others from 10.4(4)M routing reference.
     "Needs review" means no close match was found. Check the Cisco documentation.
-    "Curated" texts are written for this tool (generic daemon messages), not taken from Cisco.<br>
+    "Curated" texts are written for this tool (mcelog, kernel machine-check errors, status messages), not taken from Cisco.<br>
+    Linux kernel lines are not matched to the Cisco catalog: they are grouped by kernel level, machine-check errors are decoded.<br>
     Related bugs: Nexus 9000 NX-OS release notes 9.3, 10.2, 10.6 and manual checks in Cisco Bug Search Tool, Dec 2026.<br>
     How it works: <a href="https://github.com/tdm925/nxos-syslog-mlops" target="_blank" rel="noopener">github.com/tdm925/nxos-syslog-mlops</a></footer>
 </main>

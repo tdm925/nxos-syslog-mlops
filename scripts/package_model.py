@@ -62,7 +62,8 @@ if (report['A_exact_code_top1'] < 0.99 or report['B_no_code_top1'] < args.min_to
         or not report.get('H_mcelog_variants_curated', False)
         or not report.get('I_kernel_edac_folded_curated', False)
         or not report.get('J_glued_records_split', False)
-        or not report.get('K_boot_log_ok_inner_mce', False)):
+        or not report.get('K_boot_log_ok_inner_mce', False)
+        or not report.get('L_kernel_boot_lines_by_level', False)):
     sys.exit(f'Evaluation gate FAILED: {report}')
 subprocess.run([sys.executable, 'src/evaluate_bugs.py'], cwd=ROOT, check=True)
 bug_report = json.loads((ROOT / 'data/eval_bugs.json').read_text())

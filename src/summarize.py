@@ -12,6 +12,7 @@ RECORD_START = re.compile(r'^(\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2
                           r'|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|%[A-Z]|(?:<\d>)?\[\s*\d+\.\d+\])')
 # CLI prompt with a command, e.g. "LEAF01# show logging logfile | i mcelog" or "sw(config)> ...".
 PROMPT_RE = re.compile(r'^[A-Za-z0-9_.\-]+(\([^)]*\))?[#>](\s*\S|\s*$)')   # prompt with a command, or a bare prompt
+PANIC_PART_RE = re.compile(r'^Panic#\d+\s+Part\d+$', re.I)
 GLUED_RE = re.compile(r'(?<=\S)(?=\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+\S+\s+%[A-Z])')
 TS_RE = re.compile(r'^(?:(\d{4})\s+)?([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}:\d{2}:\d{2})(?:\.\d+)?\s+(\S+)?')
 
@@ -33,6 +34,8 @@ def split_records(text: str, limit: int = 200):
     records = []
     skipping = True  # text before the first record (a CLI prompt, a header) is not log
     for l in lines:
+        if PANIC_PART_RE.match(l.strip()):
+            continue          # "Panic#1 Part6": a separator inside an OBFL stack trace, not log text
         if RECORD_START.match(l.lstrip()):
             records.append(l.lstrip())
             skipping = False
@@ -198,6 +201,44 @@ def apply_curated(record: str, match: dict):
     return match
 
 
+# --- Linux kernel lines ("<6>[    0.036024] Security Framework initialized") -------------------------
+# They are not NX-OS system messages, so they are never matched against the Cisco catalog.
+# The kernel level <N> uses the same 0-7 scale as syslog severity.
+KERNEL_LINE_RE = re.compile(r'^(?:<([0-7])>)?\[\s*([\d.]+)\]\s*(.*)$')
+KERNEL_PROBLEM_RE = re.compile(r'Kernel panic|\bpanic\b(?!=)|\bOops\b|\bBUG:|Call Trace|segfault|Out of memory|oom-killer|'
+                               r'soft lockup|hard lockup|hung_task|blocked for more than|I/O error|'
+                               r'EXT[234]-fs error|Hardware Error|NMI watchdog: BUG|watchdog: .*stuck', re.I)
+LEVEL_NAMES = ['emerg', 'alert', 'crit', 'err', 'warning', 'notice', 'info', 'debug']
+
+
+def classify_kernel(record: str):
+    """Match result for a kernel line, or None if it is not one (or a curated rule such as EDAC/MCE applies)."""
+    m = KERNEL_LINE_RE.match(record)
+    if not m or any(rule['pattern'].search(record) for rule in CURATED):
+        return None
+    level = int(m.group(1)) if m.group(1) is not None else 6
+    if level <= 3 or KERNEL_PROBLEM_RE.search(m.group(3)):
+        entry = {'code': 'KERNEL (problem)', 'severity': min(level, 3),
+                 'explanation': 'The Linux kernel of NX-OS reports an error (level ' + LEVEL_NAMES[level] +
+                                ' or a panic / oops / lockup / hardware-error keyword). Read the text of the line.',
+                 'action': "Keep the full 'show logging onboard stack-trace' and 'show system reset-reason'; "
+                           'open a Cisco TAC case if the switch reloaded or the error repeats.'}
+    else:
+        entry = {'code': f'KERNEL ({LEVEL_NAMES[level]})', 'severity': level,
+                 'explanation': 'Routine Linux kernel output (boot, memory map, drivers, PCI scan). '
+                                'Not an NX-OS system message and not an error by itself.',
+                 'action': 'No action is required.'}
+    entry.update({'message': '', 'source': 'curated', 'score': 1.0})
+    return {'method': 'kernel', 'confidence': 1.0, 'needs_review': False, 'results': [entry]}
+
+
+ROUTINE_KERNEL_CODE = re.compile(r'KERNEL \((warning|notice|info|debug)\)$')
+
+
+def is_routine_kernel(match: dict) -> bool:
+    return match.get('method') == 'kernel' and match['results'][0]['code'] != 'KERNEL (problem)'
+
+
 OK_CODE_RE = re.compile(r'-[0-7]-[A-Z0-9_]*(OK|SUCCESS|ONLINE)\b|STATUS_OK')
 
 
@@ -208,6 +249,9 @@ def is_ok(code: str) -> bool:
 
 # --- summary ------------------------------------------------------------------------------------
 THEMES = [
+    ('Kernel problems', re.compile(r'KERNEL \(problem\)'),
+     "The NX-OS Linux kernel logged an error, panic or lockup. Keep the full OBFL stack trace and "
+     "'show system reset-reason', and open a Cisco TAC case."),
     ('Memory errors (hardware)', re.compile(r'MCE|memory error|ECC|DIMM|mcelog', re.I),
      'Correctable memory errors keep crossing thresholds: the hardware is likely degrading. '
      "Collect 'show tech-support details', open a Cisco TAC case and plan a module/DIMM replacement "
@@ -258,7 +302,8 @@ def summarize(records, matches):
 
     themes = []
     for name, rx, advice in THEMES:
-        hit = [g for g in ordered if not g['needs_review'] and not is_ok(g['code']) and rx.search(g['code'] + ' ' + g['text'] + ' ' + g['explanation'])]
+        hit = [g for g in ordered if not g['needs_review'] and not is_ok(g['code'])
+               and not ROUTINE_KERNEL_CODE.match(g['code']) and rx.search(g['code'] + ' ' + g['text'] + ' ' + g['explanation'])]
         if hit:
             themes.append({'theme': name, 'events': sum(g['count'] for g in hit),
                            'codes': [g['code'] for g in hit], 'worst_severity': min(g['severity'] for g in hit),
@@ -278,6 +323,10 @@ def summarize(records, matches):
                   if NO_ACTION.match(g['action']) and re.search(r'TAC|Support case|show tech', g['explanation'], re.I)]
     notes = [f"{', '.join(contradict)}: the Cisco 'action' field says no action is required, but the "
              "explanation asks to collect 'show tech' and open a Support case."] if contradict else []
+    routine = [g for g in ordered if ROUTINE_KERNEL_CODE.match(g['code'])]
+    if routine:
+        notes.append(f"{sum(g['count'] for g in routine)} routine Linux kernel messages (boot, memory map, drivers): "
+                     "not NX-OS system messages and not errors by themselves.")
     ok = [g for g in ordered if is_ok(g['code'])]
     if ok:
         notes.append(f"{sum(g['count'] for g in ok)} status messages say that a component is OK "
@@ -293,7 +342,8 @@ def summarize(records, matches):
         'needs_review': sum(1 for m in matches if m.get('needs_review')),
         'hosts': sorted({h for g in groups.values() for h in g['hosts']}),
         'period': {'first': _fmt(min(times)) if times else None, 'last': _fmt(max(times)) if times else None},
-        'headline': themes[0]['theme'] if themes else None,
+        'headline': themes[0]['theme'] if themes else
+                    ('Routine kernel output, no errors' if routine and len(routine) == len(ordered) else None),
         'themes': themes,
         'groups': [{k: (sorted(v) if isinstance(v, set) else _fmt(v) if isinstance(v, datetime) else v)
                     for k, v in g.items() if k != 'text'} for g in ordered],
