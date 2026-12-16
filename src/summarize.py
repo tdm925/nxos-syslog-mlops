@@ -9,9 +9,10 @@ from datetime import datetime, timezone
 # A new record starts with a timestamp ("2026 Apr  5 18:47:32.420", "Apr  5 18:47:32"), with %CODE,
 # or is a Linux kernel line "<7>[58873454.159445] ..." (OBFL stack traces, dmesg).
 RECORD_START = re.compile(r'^(\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}'
-                          r'|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|%[A-Z]|<\d>\[\s*\d+\.\d+\])')
+                          r'|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|%[A-Z]|(?:<\d>)?\[\s*\d+\.\d+\])')
 # CLI prompt with a command, e.g. "LEAF01# show logging logfile | i mcelog" or "sw(config)> ...".
 PROMPT_RE = re.compile(r'^[A-Za-z0-9_.\-]+(\([^)]*\))?[#>](\s*\S|\s*$)')   # prompt with a command, or a bare prompt
+GLUED_RE = re.compile(r'(?<=\S)(?=\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+\S+\s+%[A-Z])')
 TS_RE = re.compile(r'^(?:(\d{4})\s+)?([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}:\d{2}:\d{2})(?:\.\d+)?\s+(\S+)?')
 
 
@@ -22,6 +23,9 @@ def split_records(text: str, limit: int = 200):
     ("mcel" + "og"), so a continuation line is glued to the previous record as is.
     If no line looks like a log record (free-text questions), every line stays separate.
     """
+    # records glued together without a line break (log forwarded by e-mail or chat):
+    # "... - mcelog2024 Jan 21 00:03:17.068 HOST %DAEMON-3-..." -> break before the full timestamp + host + %CODE
+    text = GLUED_RE.sub('\n', text)
     lines = [l.rstrip('\r') for l in text.split('\n')]
     lines = [l for l in lines if l.strip()]
     if not any(RECORD_START.match(l.lstrip()) for l in lines):
@@ -59,9 +63,12 @@ def decode_mci_status(status: int):
     return d
 
 
-def describe_mce(lines, driver, mc, prefix):
+MCE_LINE_RE = re.compile(r'^((?:<\d>)?\[\s*[\d.]+\])\s*mce: \[Hardware Error\]:\s*(.*Machine Check.*)$', re.I)
+
+
+def describe_mce(lines, driver, mc, prefix, label=None):
     t = ' '.join(lines)
-    st = re.search(r'CPU (\d+): Machine Check Event: \S+ Bank (\d+): ([0-9a-f]+)', t, re.I)
+    st = re.search(r'CPU (\d+): Machine Check (?:Event|Exception): \S+ Bank (\d+): ([0-9a-f]+)', t, re.I)
     addr = re.search(r'ADDR ([0-9a-f]+)', t, re.I)
     sock = re.search(r'SOCKET (\d+)', t)
     when = re.search(r'TIME (\d{9,})', t)
@@ -81,7 +88,8 @@ def describe_mce(lines, driver, mc, prefix):
         parts.append(f'addr 0x{addr.group(1)}')
     if when:
         parts.append('time ' + datetime.fromtimestamp(int(when.group(1)), timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC'))
-    return f'{prefix} EDAC {driver} {mc}: MCE memory error: ' + ', '.join(parts)
+    head = label or f'EDAC {driver} {mc}: MCE memory error:'
+    return f'{prefix} {head} ' + ', '.join(parts)
 
 
 def collapse_kernel_mce(records):
@@ -94,7 +102,8 @@ def collapse_kernel_mce(records):
         m = EDAC_RE.match(r)
         if not m:
             flush(); group, meta = [], None
-            out.append(r)
+            k = MCE_LINE_RE.match(r)       # "[61.89] mce: [Hardware Error]: CPU 0: Machine Check Exception: 0 Bank 7: ..."
+            out.append(describe_mce([k.group(2)], '', '', k.group(1), label='mce: machine check:') if k else r)
             continue
         prefix, driver, mc, body = m.groups()
         if body.upper().startswith('HANDLING MCE') or meta is None or meta[1] != mc:
@@ -104,10 +113,14 @@ def collapse_kernel_mce(records):
     return out
 
 
+KERNEL_TIME_RE = re.compile(r'\btime (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) UTC')
+
+
 def record_meta(record: str):
     m = TS_RE.match(record)
     if not m:
-        return None, None
+        k = KERNEL_TIME_RE.search(record)    # folded kernel MCE event: wall time decoded from TIME <epoch>
+        return (datetime.strptime(k.group(1), '%Y-%m-%d %H:%M:%S') if k else None), None
     year, mon, day, hms, host = m.groups()
     try:
         ts = datetime.strptime(f"{year or 1900} {mon} {day} {hms}", "%Y %b %d %H:%M:%S")
@@ -139,7 +152,7 @@ CURATED = [
     },
     {
         'id': 'EDAC_MCE_MEMORY',
-        'pattern': re.compile(r'EDAC \S+ MC\d+: MCE memory error', re.I),
+        'pattern': re.compile(r'EDAC \S+ MC\d+: MCE memory error|mce: machine check:', re.I),
         'severity': lambda r: 2 if 'UNCORRECTED' in r else 3,
         'explanation': 'Linux kernel EDAC driver reports a machine-check memory error of the CPU memory '
                        'controller (decoded from the MCi_STATUS register). "corrected" means ECC fixed it; '
@@ -148,6 +161,13 @@ CURATED = [
         'action': "Compare with mcelog / DEVICE_TEST MCE messages and 'show logging onboard'. Repeated corrected "
                   "errors: open a Cisco TAC case with 'show tech-support details'. Any UNCORRECTED error: "
                   'treat as a hardware failure (RMA).',
+    },
+    {
+        'id': 'STATUS_OK',
+        'pattern': re.compile(r'%[A-Z][A-Za-z0-9_\-]*-[0-7]-[A-Z0-9_]*(OK|SUCCESS|ONLINE)\b'),
+        'explanation': 'Status message: the component reports that it is OK / loaded successfully. '
+                       'The code is not in the System Messages Reference of this release.',
+        'action': 'No action is required.',
     },
     {
         'id': 'MCELOG_LOCATION',
@@ -167,7 +187,7 @@ def apply_curated(record: str, match: dict):
         if rule['pattern'].search(record):
             # severity from the message code itself, not from the first "-N-" (hostnames like SW-6-319 have one)
             code = re.search(r'%([A-Za-z0-9_\-]+?-([0-7])-[A-Za-z0-9_]+)', record)
-            label = code.group(1) if code else ('KERNEL' if record.startswith('<') else 'SYSLOG')
+            label = code.group(1) if code else ('KERNEL' if record.startswith(('<', '[')) else 'SYSLOG')
             sev = int(code.group(2)) if code else rule.get('severity', lambda r: 5)(record)
             entry = {'code': f"{label} ({rule['id']})",
                      'severity': sev,
@@ -176,6 +196,14 @@ def apply_curated(record: str, match: dict):
             return dict(match, method='curated', confidence=1.0, needs_review=False,
                         results=[entry] + match['results'][:2])
     return match
+
+
+OK_CODE_RE = re.compile(r'-[0-7]-[A-Z0-9_]*(OK|SUCCESS|ONLINE)\b|STATUS_OK')
+
+
+def is_ok(code: str) -> bool:
+    """'Power supply ok', 'Fan module ok', '... LOAD_SUCCESS': good news, not a problem (even at severity 2)."""
+    return bool(OK_CODE_RE.search(code or ''))
 
 
 # --- summary ------------------------------------------------------------------------------------
@@ -203,9 +231,14 @@ def _fmt(ts):
 def summarize(records, matches):
     groups = {}
     times = []
+    # a record without a year ("Feb  1 12:38:35 %FW_APP-...") takes the year of the records that have one
+    years = [record_meta(r)[0].year for r in records if record_meta(r)[0] and record_meta(r)[0].year != 1900]
+    default_year = max(years) if years else None
     for rec, m in zip(records, matches):
         best = m['results'][0]
         ts, host = record_meta(rec)
+        if ts and ts.year == 1900 and default_year:
+            ts = ts.replace(year=default_year)
         if ts:
             times.append(ts)
         g = groups.setdefault(best['code'], {
@@ -221,11 +254,11 @@ def summarize(records, matches):
             g['first'] = min(g['first'] or ts, ts)
             g['last'] = max(g['last'] or ts, ts)
 
-    ordered = sorted(groups.values(), key=lambda g: (g['needs_review'], g['severity'], -g['count']))
+    ordered = sorted(groups.values(), key=lambda g: (g['needs_review'], is_ok(g['code']), g['severity'], -g['count']))
 
     themes = []
     for name, rx, advice in THEMES:
-        hit = [g for g in ordered if not g['needs_review'] and rx.search(g['code'] + ' ' + g['text'] + ' ' + g['explanation'])]
+        hit = [g for g in ordered if not g['needs_review'] and not is_ok(g['code']) and rx.search(g['code'] + ' ' + g['text'] + ' ' + g['explanation'])]
         if hit:
             themes.append({'theme': name, 'events': sum(g['count'] for g in hit),
                            'codes': [g['code'] for g in hit], 'worst_severity': min(g['severity'] for g in hit),
@@ -245,6 +278,14 @@ def summarize(records, matches):
                   if NO_ACTION.match(g['action']) and re.search(r'TAC|Support case|show tech', g['explanation'], re.I)]
     notes = [f"{', '.join(contradict)}: the Cisco 'action' field says no action is required, but the "
              "explanation asks to collect 'show tech' and open a Support case."] if contradict else []
+    ok = [g for g in ordered if is_ok(g['code'])]
+    if ok:
+        notes.append(f"{sum(g['count'] for g in ok)} status messages say that a component is OK "
+                     f"({', '.join(g['code'] for g in ok)}). Normal after a boot or a replacement; not counted as problems.")
+    codes = ' '.join(g['code'] for g in ordered)
+    if 'MCELOG_LOCATION' in codes and not re.search(r'MCELOG_(CORRECTED|SOCKET)_THRESHOLD|EDAC_MCE', codes):
+        notes.append("Only mcelog 'Location' lines are here: they say where the memory errors are, not how many. "
+                     "Run 'show logging logfile | i mcelog' to see the error counts and thresholds.")
 
     return {
         'records': len(records),

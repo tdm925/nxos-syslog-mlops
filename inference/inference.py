@@ -18,13 +18,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
-from summarize import split_records, apply_curated, summarize  # noqa: E402
+from summarize import split_records, apply_curated, summarize, is_ok  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
 
 SHOWVER_RE = re.compile(r'(?:NXOS|system|NX-OS)[:\s]+version\s+(\d+\.\d+\(\d+[a-z]?\))', re.I)
 PANIC_RE = re.compile(r'(Panic#\d+)[^\n]*|STACK TRACE GENERATED AT ([^\n]+)', re.I)
 VERSION_RE = re.compile(r'^\d+\.\d+\(\d+[a-z]?\)$')
 MODEL_RE = re.compile(r'^N9K-C9[0-9A-Z]+-[A-Z0-9]+$')
+MODEL_IN_TEXT = re.compile(r'\bN9K-C9[0-9A-Z]+-[A-Z0-9]+\b', re.I)
 
 LOW_CONFIDENCE = float(os.environ.get('LOW_CONFIDENCE', '0.30'))
 
@@ -49,6 +50,9 @@ def input_fn(body, content_type):
         version = m.group(1) if m else ''
     model = str(data.get('model') or '').strip().upper()
     model = model if MODEL_RE.match(model) else ''
+    if not model:                       # e.g. "On N9K-C93240YC-FX2 (LEAF-01) we see ..." in the pasted text
+        m = MODEL_IN_TEXT.search(data.get('text') or '')
+        model = m.group(0).upper() if m else ''
     if isinstance(data.get('text'), str):
         lines = split_records(data['text'])
     else:
@@ -90,8 +94,8 @@ def related_bugs(bm, results, version, model, top=8):
     merged = {}
     for r in results:
         best = (r.get('results') or [{}])[0]
-        if r.get('needs_review') or not best.get('code'):
-            continue                       # do not hang bugs on a guess
+        if r.get('needs_review') or not best.get('code') or is_ok(best['code']):
+            continue                       # do not hang bugs on a guess or on a "component is OK" message
         text = r['input'] + ' ' + best.get('explanation', '')
         for b in bm.match(best['code'], text, version, [model] if model else []):
             e = merged.setdefault(b['id'], dict(b, records=0, codes=[]))

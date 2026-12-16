@@ -100,6 +100,34 @@ I_res = [apply_curated(r, m.match(r))['results'][0] for r in I_recs]
 I_ok = (len(I_recs) == 4 and all('EDAC_MCE_MEMORY' in x['code'] and x['severity'] == 3 for x in I_res)
         and 'corrected memory scrubbing error, channel 1' in I_recs[1])
 
+# J. records glued together without line breaks (forwarded e-mail), free text before them
+J_text = ('Добрый день. На устройстве N9K-C93240YC-FX2 (LEAF-TEST-02) появились ошибки в логе:\n'
+          'LEAF-TEST-02# show logg last 1000 | i DIMM2024 Jan 19 07:31:20.678 LEAF-TEST-02 %DAEMON-3-SYSTEM_MSG: '
+          'Location: SOCKET:0 CHANNEL:? DIMM:? [] - mcelog\n'
+          '2024 Jan 20 07:21:54.648 LEAF-TEST-02 %DAEMON-3-SYSTEM_MSG: Location: SOCKET:0 CHANNEL:? DIMM:? [] - '
+          'mcelog2024 Jan 21 00:03:17.068 LEAF-TEST-02 %DAEMON-3-SYSTEM_MSG: Location: SOCKET:0 CHANNEL:? \n'
+          'DIMM:? [] - mcelog\n'
+          '2024 Jan 21 19:07:43.493 LEAF-TEST-02 %DAEMON-3-SYSTEM_MSG: Location: SOCKET:0 CHANNEL:? DIMM:? [] - '
+          'mcelog2024 Jan 23 09:16:36.239 LEAF-TEST-02 %DAEMON-3-SYSTEM_MSG: Location: SOCKET:0 CHANNEL:? DIMM:? [] - mcelog')
+J_recs = split_records(J_text)
+J_ok = (len(J_recs) == 5 and all(r.endswith('DIMM:? [] - mcelog') for r in J_recs)
+        and all('MCELOG_LOCATION' in apply_curated(r, m.match(r))['results'][0]['code'] for r in J_recs))
+
+# K. boot console log: OK messages are not problems, inner <<%CODE>>, code without a colon,
+#    kernel "[ secs] mce: [Hardware Error]" line decoded, hostname with "-6-" is not a code
+K_text = ('Starting mcelog daemon\nethernet switching mode Thu Feb  1 12:38:31 MSK 2024\n'
+          'Feb  1 12:38:35 %FW_APP-2-FIRMWARE_IMAGE_LOAD_SUCCESS No Firmware needed for Non SR card.\n'
+          '2024 Feb  1 12:38:38.166 SW-VOL-6-314 %$ VDC-1 %$ %PLATFORM-2-PS_OK: Power supply 1 ok (Serial number X)\n'
+          '2024 Feb  1 12:38:38.166 SW-VOL-6-314 %$ VDC-1 %$ %PLATFORM-2-PS_FANOK: Fan in Power supply 1 ok\n'
+          '2024 Feb  1 12:38:40.066 SW-VOL-6-314 %$ VDC-1 %$  %USER-2-SYSTEM_MSG: <<%USBHSD-2-MOUNT>> logflash: online  - usbhsd\n'
+          '2024 Feb  1 12:38:41.247 SW-VOL-6-314 %$ VDC-1 %$  %DAEMON-2-SYSTEM_MSG: <<%ASCII-CFG-2-CONF_CONTROL>> Binary restore - ascii-cfg[18471]\n'
+          '[   61.890811] mce: [Hardware Error]: CPU 0: Machine Check Exception: 0 Bank 7: 8c00004000010091\n')
+K_recs = split_records(K_text)
+K_codes = [apply_curated(r, m.match(r))['results'][0]['code'] for r in K_recs]
+K_ok = (K_codes[:5] == ['FW_APP-2-FIRMWARE_IMAGE_LOAD_SUCCESS (STATUS_OK)', 'PLATFORM-2-PS_OK', 'PLATFORM-2-PS_FANOK',
+                        'USBHSD-2-MOUNT', 'ASCII-CFG-2-CONF_CONTROL']
+        and K_codes[5] == 'KERNEL (EDAC_MCE_MEMORY)' and 'corrected memory read error, channel 1' in K_recs[5])
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -112,6 +140,8 @@ report = {
     'F_cli_prompt_skipped': bool(F_ok),
     'H_mcelog_variants_curated': bool(H_ok),
     'I_kernel_edac_folded_curated': bool(I_ok),
+    'J_glued_records_split': bool(J_ok),
+    'K_boot_log_ok_inner_mce': bool(K_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

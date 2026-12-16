@@ -201,16 +201,27 @@
   var MON = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
   function parseTs(line) {
     var m = /^(?:(\d{4})\s+)?([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})/.exec(line || '');
-    if (!m || !(m[2] in MON)) return null;
+    if (!m || !(m[2] in MON)) {
+      // folded kernel MCE event: "... time 2024-08-11 17:20:35 UTC"
+      var k = /\btime (\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) UTC/.exec(line || '');
+      return k ? Date.UTC(+k[1], +k[2] - 1, +k[3], +k[4], +k[5], +k[6]) : null;
+    }
     return Date.UTC(m[1] ? +m[1] : 2000, MON[m[2]], +m[3], +m[4], +m[5], +m[6]);
   }
   function hhmm(t) { var d = new Date(t); return ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2); }
 
   // One dot per record on a time axis, coloured by severity; dots at the same moment stack up.
   function renderTimeline(results) {
+    // a record without a year takes the year of the records that have one
+    var years = (results || []).map(function (r) { var m = /^(\d{4})\s+[A-Z][a-z]{2}\s/.exec(r.input || ''); return m ? +m[1] : 0; });
+    var year = Math.max.apply(null, years.concat([0]));
     var pts = (results || []).map(function (r) {
       var b = r.results[0] || {};
-      return { t: parseTs(r.input), sev: b.severity, code: b.code };
+      var t = parseTs(r.input);
+      if (t !== null && year && new Date(t).getUTCFullYear() === 2000 && !/^\d{4}\s/.test(r.input)) {
+        var d = new Date(t); d.setUTCFullYear(year); t = d.getTime();
+      }
+      return { t: t, sev: b.severity, code: b.code };
     }).filter(function (p) { return p.t !== null; });
     if (pts.length < 2) return '';
     var t0 = Math.min.apply(null, pts.map(function (p) { return p.t; }));
@@ -219,7 +230,7 @@
     var dots = pts.map(function (p) {
       var x = Math.round(L + (p.t - t0) / span * (R - L));
       var k = Math.round(x / 6); stack[k] = (stack[k] || 0) + 1;
-      var y = base - 10 * stack[k];
+      var y = base - 10 * Math.min(stack[k], 5);   // at most 5 dots in a stack, so it stays inside the chart
       return '<circle cx="' + x + '" cy="' + y + '" r="5" fill="' + (SEV_COLOR[p.sev] || '#5b6b80') + '">' +
              '<title>' + esc(p.code) + ' · ' + hhmm(p.t) + '</title></circle>';
     }).join('');

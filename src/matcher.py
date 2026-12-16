@@ -12,6 +12,11 @@ from scipy.sparse import hstack
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 CODE_RE = re.compile(r'%?([A-Z][A-Za-z0-9_\-\.# ]*?)-([0-7])-([A-Za-z0-9][A-Za-z0-9_\-\.]+)\s*:\s*(.*)$')
+# "%FW_APP-2-FIRMWARE_IMAGE_LOAD_SUCCESS No Firmware needed" - no colon: only with the leading %,
+# otherwise a hostname like LEAF-6-314 would look like a code
+CODE_NOCOLON_RE = re.compile(r'%([A-Z][A-Za-z0-9_\-]*?)-([0-7])-([A-Z][A-Z0-9_]+)\s+(.*)$')
+# "%USER-2-SYSTEM_MSG: <<%USBHSD-2-MOUNT>> logflash: online" - the real code is the inner one
+INNER_RE = re.compile(r'<<%([A-Z][A-Za-z0-9_\-]*?)-([0-7])-([A-Za-z0-9][A-Za-z0-9_]+)>>\s*(.*)$')
 
 VAR_PATTERNS = [
     (re.compile(r'\[(chars|dec|hex|no|ipaddr)\]|%[sdxlu]+'), ' '),                 # template placeholders
@@ -35,7 +40,7 @@ def normalize(text: str) -> str:
 
 def split_line(line: str):
     """Return (code, facility, mnemonic, message) from a raw syslog line; code may be None."""
-    m = CODE_RE.search(line)
+    m = INNER_RE.search(line) or CODE_RE.search(line) or CODE_NOCOLON_RE.search(line)
     if not m:
         return None, None, None, line.strip()
     fac, sev, mn, msg = m.group(1).strip(), m.group(2), m.group(3), m.group(4)
