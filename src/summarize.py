@@ -87,10 +87,10 @@ def apply_curated(record: str, match: dict):
         return match
     for rule in CURATED:
         if rule['pattern'].search(record):
-            sev = re.search(r'-([0-7])-', record)
-            code = re.search(r'%([A-Za-z0-9_\-]+-[0-7]-[A-Za-z0-9_]+)', record)
+            # severity from the message code itself, not from the first "-N-" (hostnames like SW-6-319 have one)
+            code = re.search(r'%([A-Za-z0-9_\-]+?-([0-7])-[A-Za-z0-9_]+)', record)
             entry = {'code': f"{code.group(1) if code else 'SYSLOG'} ({rule['id']})",
-                     'severity': int(sev.group(1)) if sev else 5,
+                     'severity': int(code.group(2)) if code else 5,
                      'message': '', 'explanation': rule['explanation'], 'action': rule['action'],
                      'source': 'curated', 'score': 1.0}
             return dict(match, method='curated', confidence=1.0, needs_review=False,

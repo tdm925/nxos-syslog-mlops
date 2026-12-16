@@ -79,6 +79,9 @@ H_paste = ('LEAF-TEST-01#  sh logg last 5000 | i mce\n'
            '2024 Aug 14 07:18:44.019 LEAF-TEST-01 %DAEMON-3-SYSTEM_MSG: Location: SOCKET:0 CHANNEL:? DIMM:? [] - mcelog\n'
            'LEAF-TEST-01#')
 H_ok = H_ok and split_records(H_paste) == list(H_LINES)
+# severity comes from the code, also when the hostname contains "-6-"
+H_host = '2024 Aug 14 07:18:44.019 SW-VOL-6-319 %DAEMON-3-SYSTEM_MSG: Location: SOCKET:0 CHANNEL:? DIMM:? [] - mcelog'
+H_ok = H_ok and apply_curated(H_host, m.match(H_host))['results'][0]['severity'] == 3
 
 report = {
     'catalog_entries': len(cat),
