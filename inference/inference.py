@@ -18,10 +18,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
-from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel  # noqa: E402
+from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
 
-SHOWVER_RE = re.compile(r'(?:NXOS|system|NX-OS)[:\s]+version\s+(\d+\.\d+\(\d+[a-z]?\))', re.I)
 PANIC_RE = re.compile(r'(Panic#\d+)[^\n]*|STACK TRACE GENERATED AT ([^\n]+)', re.I)
 VERSION_RE = re.compile(r'^\d+\.\d+\(\d+[a-z]?\)$')
 MODEL_RE = re.compile(r'^N9K-C9[0-9A-Z]+-[A-Z0-9]+$')
@@ -46,8 +45,7 @@ def input_fn(body, content_type):
     data = json.loads(body)
     version = str(data.get('version') or '').strip()
     if not VERSION_RE.match(version):
-        m = SHOWVER_RE.search(data.get('text') or '')
-        version = m.group(1) if m else ''
+        version = version_from_text(data.get('text') or '')
     model = str(data.get('model') or '').strip().upper()
     model = model if MODEL_RE.match(model) else ''
     if not model:                       # e.g. "On N9K-C93240YC-FX2 (LEAF-01) we see ..." in the pasted text

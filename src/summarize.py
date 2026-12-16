@@ -11,7 +11,11 @@ from datetime import datetime, timezone
 RECORD_START = re.compile(r'^(\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}'
                           r'|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|%[A-Z]|(?:<\d>)?\[\s*\d+\.\d+\])')
 # CLI prompt with a command, e.g. "LEAF01# show logging logfile | i mcelog" or "sw(config)> ...".
-PROMPT_RE = re.compile(r'^[A-Za-z0-9_.\-]+(\([^)]*\))?[#>](\s*\S|\s*$)')   # prompt with a command, or a bare prompt
+# NX-OS prompts end with '#'. A bare prompt, a config-mode prompt with anything after it, or an exec prompt
+# with a usual command. Narrow on purpose: a wrapped message tail like "748> test" or "Port# 3" is not a prompt.
+PROMPT_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_.\-]*(?:\([^)]*\)#.*|#\s*$|#\s*(?:sh|show|dir|copy|run|ping|'
+                       r'traceroute|clear|attach|terminal|term|conf|configure|exit|end|bash|install|reload|debug|'
+                       r'undebug|tac-pac|where|echo)\b.*)$', re.I)
 PANIC_PART_RE = re.compile(r'^Panic#\d+\s+Part\d+$', re.I)
 GLUED_RE = re.compile(r'(?<=\S)(?=\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+\S+\s+%[A-Z])')
 TS_RE = re.compile(r'^(?:(\d{4})\s+)?([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}:\d{2}:\d{2})(?:\.\d+)?\s+(\S+)?')
@@ -117,6 +121,20 @@ def collapse_kernel_mce(records):
 
 
 KERNEL_TIME_RE = re.compile(r'\btime (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) UTC')
+
+
+# NX-OS version from the pasted text: "NXOS: version 9.3(16)" (show version) or the boot image name in the
+# kernel command line / boot log: "nxos.9.3.9.bin", "nxos64-cs.10.2.5.M.bin"
+SHOWVER_RE = re.compile(r'(?:NXOS|system|NX-OS)[:\s]+version\s+(\d+\.\d+\(\d+[a-z]?\))', re.I)
+IMAGE_RE = re.compile(r'nxos(?:64)?(?:-cs)?\.(\d+)\.(\d+)\.(\d+[a-z]?)(?:\.[A-Z])?\.bin', re.I)
+
+
+def version_from_text(text: str):
+    m = SHOWVER_RE.search(text or '')
+    if m:
+        return m.group(1)
+    m = IMAGE_RE.search((text or '').replace('\n', ''))   # the image name may be wrapped across lines
+    return f'{m.group(1)}.{m.group(2)}({m.group(3)})' if m else ''
 
 
 def record_meta(record: str):

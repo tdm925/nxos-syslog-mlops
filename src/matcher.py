@@ -104,14 +104,22 @@ def build_catalog(rows, sources=None):
 
 
 PRIMARY = {'nxos-9.3(10)', 'nxos-routing-9.3(5)'}
-SUPPLEMENT = {'nxos-routing-10.4(4)M'}  # fills facilities absent from 9.3 docs (e.g. BGP)
+# Codes absent from the 9.3 references are filled in this order: the release closest to the fleet first.
+SUPPLEMENTS = [
+    {'nxos-routing-10.4(4)M'},                            # BGP and other routing facilities
+    {'nxos-10.2(7)M', 'nxos-routing-10.2(7)M'},
+    {'nxos-10.4(4)M'},
+    {'nxos-10.6(2)F', 'nxos-routing-10.6(2)F'},
+]
 
 
 def runtime_catalog(rows):
     cat = build_catalog(rows, PRIMARY)
-    have = {e['code'] for e in cat}
-    have = {c.upper() for c in have}
-    cat += [e for e in build_catalog(rows, SUPPLEMENT) if e['code'].upper() not in have]
+    have = {e['code'].upper() for e in cat}
+    for sources in SUPPLEMENTS:
+        add = [e for e in build_catalog(rows, sources) if e['code'].upper() not in have]
+        cat += add
+        have |= {e['code'].upper() for e in add}
     return cat
 
 

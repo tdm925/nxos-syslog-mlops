@@ -40,14 +40,18 @@ informative = [i for i, e in enumerate(sample) if len(normalize(e['message']).sp
 B1i = np.mean([ok(sample[i], B[i], 1) for i in informative])
 
 # cross-version: 10.4(4)M lines, code known in 9.3 but template text changed
-codes93 = {e['code'] for e in cat}
-cat93_text = {(e['code'], e['message']) for e in cat}
+cat93 = build_catalog(rows, SRC93)          # the 9.3 references only, without the 10.x supplements
+codes93 = {e['code'] for e in cat93}
+cat93_text = {(e['code'], e['message']) for e in cat93}
 changed = [r for r in rows if r['source'] == 'nxos-10.4(4)M' and r['code'] in codes93 and (r['code'], r['message']) not in cat93_text]
 # simulate a renamed mnemonic: same text, code unknown to the 9.3 catalog
 C1 = np.mean([m.match(line(dict(e, code=e['facility'] + '-' + str(e['severity']) + '-X' + e['mnemonic']))) ['results'][0]['code'] == e['code'] for e in changed])
 # open set: codes that exist only in 10.4 -> confidence should be lower than for known messages
-new = [r for r in rows if r['source'] == 'nxos-10.4(4)M' and r['code'] not in codes93]
-conf_new = [m.match(line(e, False))['confidence'] for e in random.sample(new, min(500, len(new)))]
+# held out: 500 catalog entries removed, the matcher must be less confident on them than on known messages
+held = random.sample(cat, 500)
+held_codes = {e['code'] for e in held}
+m_hold = Matcher([e for e in cat if e['code'] not in held_codes])
+conf_new = [m_hold.match(line(e, False))['confidence'] for e in held]
 conf_known = [r['confidence'] for r in B]
 
 # E. pasted fragments: terminal wraps long lines at a fixed width, often mid-word
@@ -139,7 +143,10 @@ L_text = ('switch# show logging onboard stack-trace\n        STACK TRACE GENERAT
           '<0>[  812.000000] Kernel panic - not syncing: Fatal exception\nswitch#')
 L_recs = split_records(L_text, limit=5000)
 L_codes = [classify_kernel(r)['results'][0]['code'] for r in L_recs]
-L_ok = (len(L_recs) == 6 and L_codes == ['KERNEL (info)', 'KERNEL (info)', 'KERNEL (warning)', 'KERNEL (debug)',
+from summarize import version_from_text
+L_ver = (version_from_text(L_text) == '9.3(9)' and version_from_text('boot nxos64-cs.10.2.5.M.bin') == '10.2(5)'
+         and version_from_text('  NXOS: version 9.3(16)\n ksimg=bootflash:/nxos.9.3.9.bin') == '9.3(16)')
+L_ok = L_ver and (len(L_recs) == 6 and L_codes == ['KERNEL (info)', 'KERNEL (info)', 'KERNEL (warning)', 'KERNEL (debug)',
                                          'KERNEL (info)', 'KERNEL (problem)'] and 'Part6' not in ' '.join(L_recs))
 
 report = {
@@ -149,7 +156,7 @@ report = {
     'B_no_code_top1_informative_text(>=4 words)': round(B1i, 3), 'B_informative_share': round(len(informative) / len(sample), 3),
     'C_changed_in_10.4_n': len(changed), 'C_unknown_code_top1': round(C1, 3),
     'D_conf_median_known': round(float(np.median(conf_known)), 3),
-    'D_conf_median_new_in_10.4': round(float(np.median(conf_new)), 3),
+    'D_conf_median_held_out': round(float(np.median(conf_new)), 3),
     'E_wrapped_lines_rejoined': bool(E_ok),
     'F_cli_prompt_skipped': bool(F_ok),
     'H_mcelog_variants_curated': bool(H_ok),

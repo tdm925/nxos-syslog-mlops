@@ -13,13 +13,13 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 920px; margin: 0 auto; padding: 32px 20px 64px; }
-  header { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+  main { max-width: 920px; margin: 0 auto; padding: 18px 20px 64px; }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
   header svg { flex: none; }
   h1 { font-size: 22px; margin: 0; }
   .tag { color: var(--muted); font-size: 13px; }
   .sub { color: var(--muted); margin: 0 0 24px; }
-  label { display: block; font-weight: 600; margin: 16px 0 6px; }
+  label { display: block; font-weight: 600; margin: 10px 0 5px; }
   input[type=password], textarea {
     width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
     background: var(--card); font: 14px/1.45 var(--mono); color: var(--text); }
@@ -96,15 +96,13 @@
     </svg>
     <div><h1>NX-OS log explainer</h1><div class="tag">Nexus 9000 · syslog, OBFL and kernel logs · related Cisco bugs</div></div>
   </header>
-  <p class="sub">Paste Nexus 9000 log lines: syslog, OBFL stack trace, kernel or console output (or describe a symptom in words).</p>
-
   <label for="key">API key</label>
   <div class="row keyrow">
     <input id="key" type="password" autocomplete="off" placeholder="your personal key">
     <label class="remember"><input id="remember" type="checkbox"> Remember the key in this browser</label>
   </div>
 
-  <label for="lines">Log fragment (paste as is, wrapped lines are re-joined; up to 200 records)</label>
+  <label for="lines">Paste Nexus 9000 log lines: syslog, OBFL stack trace, kernel or console output (or describe a symptom in words)</label>
   <textarea id="lines" spellcheck="false"
     placeholder="2026 Dec 12 09:41:07 LEAF01 %ETHPORT-5-IF_DOWN_LINK_FAILURE: Interface Ethernet1/49 is down (Link failure)"></textarea>
   <p class="hint">Tip: replace customer IP addresses and device names before pasting. They are not needed for matching.</p>
@@ -112,7 +110,7 @@
   <div class="row device">
     <div><label for="ver">NX-OS version (for related bugs)</label>
       <select id="ver">
-        <option value="">from "show version" in the text</option>
+        <option value="">from the text (show version, image name)</option>
         <option selected>9.3(9)</option><option>9.3(16)</option><option>10.2(5)</option><option>10.2(7)</option><option>10.6(4)</option>
         <option value="other">other…</option>
       </select>
@@ -136,7 +134,7 @@
   <div id="status"></div>
   <div id="results"></div>
 
-  <footer>Catalog: NX-OS 9.3(10) + routing 9.3(5), BGP and others from 10.4(4)M routing reference.
+  <footer>Catalog: NX-OS 9.3(10) + routing 9.3(5); codes missing there from the 10.2(7)M, 10.4(4)M and 10.6(2)F references.
     "Needs review" means no close match was found. Check the Cisco documentation.
     "Curated" texts are written for this tool (mcelog, kernel machine-check errors, status messages), not taken from Cisco.<br>
     Linux kernel lines are not matched to the Cisco catalog: they are grouped by kernel level, machine-check errors are decoded.<br>
@@ -278,7 +276,8 @@
     var themes = (s.themes || []).map(function (t) {
       return '<div class="theme"><div class="ic">' + themeIcon(t.theme) + '</div><div><b>' + esc(t.theme) + ': ' +
         esc(t.events) + ' events, worst severity ' + esc(t.worst_severity) + '</b>' + esc(t.advice) + '</div></div>';
-    }).join('') || '<div class="theme"><div class="ic">' + ICONS.other + '</div><div>No known pattern across these messages.</div></div>';
+    }).join('') || '<div class="theme"><div class="ic">' + ICONS.other + '</div><div>' + (s.headline && /^Routine/.test(s.headline) ? 'Nothing to act on in this fragment.'
+                                                                  : 'No known pattern across these messages.') + '</div></div>';
     var rows = (s.groups || []).map(function (g) {
       var when = g.first ? esc(g.first) + (g.last !== g.first ? ' – ' + esc(g.last) : '') : '';
       return '<tr><td><span class="code">' + esc(g.code) + '</span>' +

@@ -47,9 +47,9 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | Test | What | Result |
 |---|---|---|
 | A | line with a known code → exact entry | 100% |
-| B | line without code → right template | top-1 86.5%, top-3 90.9% (94% when the template has 4+ words) |
-| C | code renamed between releases → found by text | 96.6% |
-| D | confidence: known vs. unknown (10.4-only) messages | median 0.46 vs 0.20 → `needs_review` threshold 0.30 |
+| B | line without code → right template (6180 entries) | top-1 85.9%, top-3 89.8% (94.4% when the template has 4+ words) |
+| C | code renamed between releases → found by text | 94.7% |
+| D | confidence: known vs. held-out messages (500 entries removed from the index) | median 0.47 vs 0.33; `needs_review` below 0.30 |
 | E | 300 records wrapped at 140 chars → re-joined exactly | pass |
 | F | CLI session with prompts → only log records kept | pass |
 | H | real mcelog wordings → curated rules; severity from the code, not from a hostname like `SW-6-314` | pass |
@@ -152,9 +152,10 @@ Since CI/CD, deploy through a push to `main`. A manual `terraform apply` must us
 
 The Cisco-derived files (`data/nxos_syslog.json`, `.csv`, `catalog.json`) are not in git:
 they reproduce Cisco documentation text. To rebuild them, save the text of the
-Nexus 9000 System Messages Reference pages (9.3(10), routing 9.3(5), 10.4(4)M, routing 10.4(4)M)
-from cisco.com into a JSON file `{"raw": {"<source>": "<page text>"}}` and run
-`python src/parse.py <file>`.
+Nexus 9000 System Messages Reference pages from cisco.com into a JSON file
+`{"raw": {"<source>": "<page text>"}}` and run `python src/parse.py <file>`.
+The runtime catalog (6180 codes) uses the 9.3(10) and routing 9.3(5) texts first; codes missing there are
+filled from routing 10.4(4)M, then 10.2(7)M (+ routing), 10.4(4)M, 10.6(2)F (+ routing), in that order.
 
 The bug list (`data/nxos-bugs-kb.json`) is collected from the Open / Resolved / Known issues tables of
 the public Nexus 9000 NX-OS release notes, plus a few bugs checked by hand in Cisco Bug Search Tool
@@ -193,6 +194,7 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 | c-13cb6faf91 | related Cisco bugs: release-notes bug list, NX-OS version status, platform filter; page fields for version and model | + G1–G4 |
 | c-25ffe5bb5d | real-log fixes: mcelog "Fallback Socket" rule, kernel EDAC/MCE lines folded and decoded, glued records split, inner `<<%CODE>>`, status `*_OK` messages, model from text | + H–K |
 | c-0aad4db270 | kernel lines never matched to the catalog: grouped by level, problems flagged by keywords; record limit counts only log records | + L |
+| c-bc0a60633a | catalog 4898 → 6180 codes: System Messages References 10.2(7)M and 10.6(2)F added for codes missing in 9.3 (VPC, PTP, U6RIB, MRIB, ...); CLI prompt rule narrowed (a wrapped `<2748>` tail looked like a `748>` prompt); NX-OS version also from the boot image name; page: compact header | E caught the prompt bug; D now uses held-out entries |
 
 ## Known gaps
 
