@@ -22,6 +22,7 @@ from summarize import split_records, apply_curated, summarize  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
 
 SHOWVER_RE = re.compile(r'(?:NXOS|system|NX-OS)[:\s]+version\s+(\d+\.\d+\(\d+[a-z]?\))', re.I)
+PANIC_RE = re.compile(r'(Panic#\d+)[^\n]*|STACK TRACE GENERATED AT ([^\n]+)', re.I)
 VERSION_RE = re.compile(r'^\d+\.\d+\(\d+[a-z]?\)$')
 MODEL_RE = re.compile(r'^N9K-C9[0-9A-Z]+-[A-Z0-9]+$')
 
@@ -55,7 +56,11 @@ def input_fn(body, content_type):
         lines = [l for l in lines if isinstance(l, str) and l.strip()][:200]
     if not lines:
         raise ValueError('Provide "text": "..." or "lines": [..]')
-    return {'lines': lines, 'k': int(data.get('k', 3)), 'version': version, 'model': model}
+    raw = data.get('text') or ''
+    panic = {k: v for k, v in (('id', re.search(r'Panic#\d+', raw)), ('at', re.search(r'STACK TRACE GENERATED AT\s+([^\n]+)', raw)))
+             if v}
+    panic = {k: (v.group(1) if k == 'at' else v.group(0)).strip() for k, v in panic.items()}
+    return {'lines': lines, 'k': int(data.get('k', 3)), 'version': version, 'model': model, 'panic': panic}
 
 
 def predict_fn(req, model):
@@ -67,6 +72,13 @@ def predict_fn(req, model):
         r['input'] = line
         out.append(r)
     summary = summarize(req['lines'], out)
+    if req.get('panic'):
+        p = req['panic']
+        summary.setdefault('notes', []).insert(0,
+            'This fragment comes from an OBFL kernel stack trace (' + p.get('id', 'panic record') +
+            (', generated ' + p['at'] if p.get('at') else '') + '): the switch had a kernel panic. '
+            'The lines are what the kernel logged before it; the panic reason is in other parts of the same record. '
+            "Check the full 'show logging onboard stack-trace' and 'show system reset-reason'.")
     if model['bugs'] is not None and req['version']:
         summary['bugs'] = related_bugs(model['bugs'], out, req['version'], req['model'])
     return {'model_version': model['meta'].get('version', 'dev'), 'results': out, 'summary': summary,

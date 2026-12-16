@@ -4,11 +4,12 @@ Everything here is rule-based (no ML). Texts written by us, not taken from Cisco
 carry source "curated" so the page can show them differently.
 """
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 
-# A new record starts with a timestamp ("2026 Apr  5 18:47:32.420", "Apr  5 18:47:32") or with %CODE.
+# A new record starts with a timestamp ("2026 Apr  5 18:47:32.420", "Apr  5 18:47:32"), with %CODE,
+# or is a Linux kernel line "<7>[58873454.159445] ..." (OBFL stack traces, dmesg).
 RECORD_START = re.compile(r'^(\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}'
-                          r'|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|%[A-Z])')
+                          r'|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|%[A-Z]|<\d>\[\s*\d+\.\d+\])')
 # CLI prompt with a command, e.g. "LEAF01# show logging logfile | i mcelog" or "sw(config)> ...".
 PROMPT_RE = re.compile(r'^[A-Za-z0-9_.\-]+(\([^)]*\))?[#>](\s*\S|\s*$)')   # prompt with a command, or a bare prompt
 TS_RE = re.compile(r'^(?:(\d{4})\s+)?([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}:\d{2}:\d{2})(?:\.\d+)?\s+(\S+)?')
@@ -35,7 +36,72 @@ def split_records(text: str, limit: int = 200):
             skipping = True   # the command and its wrapped tail are dropped
         elif not skipping:
             records[-1] += l  # keep spaces: the wrap may fall right before or after one
-    return [r.strip() for r in records][:limit]
+    return collapse_kernel_mce([r.strip() for r in records])[:limit]
+
+
+# --- Linux kernel EDAC machine-check lines ------------------------------------------------------
+# One machine-check event is printed as several kernel lines:
+#   HANDLING MCE MEMORY ERROR / CPU n: Machine Check Event: 0 Bank b: <status> / TSC / ADDR .. MISC .. / PROCESSOR ..
+# They are folded into one record per event, with the status decoded (Intel SDM Vol. 3B, chapter 15).
+EDAC_RE = re.compile(r'^(<\d>\[\s*[\d.]+\])\s*EDAC (\S+) (MC\d+):\s*(.*)$')
+MMM = {0: 'generic', 1: 'memory read', 2: 'memory write', 3: 'address/command', 4: 'memory scrubbing'}
+
+
+def decode_mci_status(status: int):
+    """Architectural fields of IA32_MCi_STATUS."""
+    mcacod = status & 0xffff
+    d = {'corrected': not (status >> 61) & 1, 'overflow': bool((status >> 62) & 1),
+         'pcc': bool((status >> 57) & 1), 'mcacod': mcacod}
+    if mcacod & 0xff80 == 0x80:          # 0000 0000 1MMM CCCC: memory controller error
+        d['type'] = MMM.get((mcacod >> 4) & 7, 'reserved')
+        ch = mcacod & 0xf
+        d['channel'] = None if ch == 0xf else ch
+    return d
+
+
+def describe_mce(lines, driver, mc, prefix):
+    t = ' '.join(lines)
+    st = re.search(r'CPU (\d+): Machine Check Event: \S+ Bank (\d+): ([0-9a-f]+)', t, re.I)
+    addr = re.search(r'ADDR ([0-9a-f]+)', t, re.I)
+    sock = re.search(r'SOCKET (\d+)', t)
+    when = re.search(r'TIME (\d{9,})', t)
+    parts = []
+    if st:
+        d = decode_mci_status(int(st.group(3), 16))
+        kind = 'corrected' if d['corrected'] else 'UNCORRECTED'
+        parts.append(f"{kind} {d.get('type', 'machine check')} error" +
+                     (f", channel {d['channel']}" if d.get('channel') is not None else '') +
+                     (', overflow' if d['overflow'] else '') + (', processor context corrupt' if d['pcc'] else ''))
+        parts.append(f'CPU {st.group(1)} bank {st.group(2)} status {st.group(3)}')
+    else:
+        parts.append('details only, the start of the event is cut off')
+    if sock:
+        parts.append(f'socket {sock.group(1)}')
+    if addr:
+        parts.append(f'addr 0x{addr.group(1)}')
+    if when:
+        parts.append('time ' + datetime.fromtimestamp(int(when.group(1)), timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC'))
+    return f'{prefix} EDAC {driver} {mc}: MCE memory error: ' + ', '.join(parts)
+
+
+def collapse_kernel_mce(records):
+    out, group, meta = [], [], None
+
+    def flush():
+        if group:
+            out.append(describe_mce(group, *meta))
+    for r in records:
+        m = EDAC_RE.match(r)
+        if not m:
+            flush(); group, meta = [], None
+            out.append(r)
+            continue
+        prefix, driver, mc, body = m.groups()
+        if body.upper().startswith('HANDLING MCE') or meta is None or meta[1] != mc:
+            flush(); group, meta = [], (driver, mc, prefix)
+        group.append(body)
+    flush()
+    return out
 
 
 def record_meta(record: str):
@@ -72,6 +138,18 @@ CURATED = [
                   "collect 'show tech-support details' and open a Cisco TAC case.",
     },
     {
+        'id': 'EDAC_MCE_MEMORY',
+        'pattern': re.compile(r'EDAC \S+ MC\d+: MCE memory error', re.I),
+        'severity': lambda r: 2 if 'UNCORRECTED' in r else 3,
+        'explanation': 'Linux kernel EDAC driver reports a machine-check memory error of the CPU memory '
+                       'controller (decoded from the MCi_STATUS register). "corrected" means ECC fixed it; '
+                       '"memory scrubbing" means the background patrol scrub found it. Repeated errors on the '
+                       'same channel or address range point to a failing DIMM.',
+        'action': "Compare with mcelog / DEVICE_TEST MCE messages and 'show logging onboard'. Repeated corrected "
+                  "errors: open a Cisco TAC case with 'show tech-support details'. Any UNCORRECTED error: "
+                  'treat as a hardware failure (RMA).',
+    },
+    {
         'id': 'MCELOG_LOCATION',
         'pattern': re.compile(r'Location:\s*SOCKET', re.I),
         'explanation': 'Location of the memory errors reported by mcelog: CPU socket, channel, DIMM. '
@@ -89,8 +167,10 @@ def apply_curated(record: str, match: dict):
         if rule['pattern'].search(record):
             # severity from the message code itself, not from the first "-N-" (hostnames like SW-6-319 have one)
             code = re.search(r'%([A-Za-z0-9_\-]+?-([0-7])-[A-Za-z0-9_]+)', record)
-            entry = {'code': f"{code.group(1) if code else 'SYSLOG'} ({rule['id']})",
-                     'severity': int(code.group(2)) if code else 5,
+            label = code.group(1) if code else ('KERNEL' if record.startswith('<') else 'SYSLOG')
+            sev = int(code.group(2)) if code else rule.get('severity', lambda r: 5)(record)
+            entry = {'code': f"{label} ({rule['id']})",
+                     'severity': sev,
                      'message': '', 'explanation': rule['explanation'], 'action': rule['action'],
                      'source': 'curated', 'score': 1.0}
             return dict(match, method='curated', confidence=1.0, needs_review=False,

@@ -83,6 +83,23 @@ H_ok = H_ok and split_records(H_paste) == list(H_LINES)
 H_host = '2024 Aug 14 07:18:44.019 SW-VOL-6-319 %DAEMON-3-SYSTEM_MSG: Location: SOCKET:0 CHANNEL:? DIMM:? [] - mcelog'
 H_ok = H_ok and apply_curated(H_host, m.match(H_host))['results'][0]['severity'] == 3
 
+# I. Linux kernel EDAC lines from an OBFL stack trace: folded into events, decoded, all curated
+I_text = ('LEAF-TEST-01# show logging onboard stack-trace\n    Module:  1\n'
+          '        STACK TRACE GENERATED AT Wed Aug 14 03:10:55 2024 MSK\nPanic#2 Part9\n'
+          '<7>[58873454.159445] EDAC sbridge MC0: TSC 0 \n'
+          '<7>[58873454.159447] EDAC sbridge MC0: ADDR 13c880000 EDAC sbridge MC0: MISC 90002000200008c \n'
+          '<7>[58873454.159452] EDAC sbridge MC0: PROCESSOR 0:50663 TIME 1723396835 SOCKET 0 APIC 0\n' +
+          ''.join('<7>[58873454.1595%02d] EDAC sbridge MC0: HANDLING MCE MEMORY ERROR\n'
+                  '<7>[58873454.1595%02d] EDAC sbridge MC0: CPU 0: Machine Check Event: 0 Bank 10: 8c000040000800c1\n'
+                  '<7>[58873454.1595%02d] EDAC sbridge MC0: TSC 0 \n'
+                  '<7>[58873454.1595%02d] EDAC sbridge MC0: ADDR 13c881000 EDAC sbridge MC0: MISC 90000200020008c \n'
+                  '<7>[58873454.1595%02d] EDAC sbridge MC0: PROCESSOR 0:50663 TIME 1723396835 SOCKET 0 APIC 0\n'
+                  % (5 * i, 5 * i + 1, 5 * i + 2, 5 * i + 3, 5 * i + 4) for i in range(3)))
+I_recs = split_records(I_text)
+I_res = [apply_curated(r, m.match(r))['results'][0] for r in I_recs]
+I_ok = (len(I_recs) == 4 and all('EDAC_MCE_MEMORY' in x['code'] and x['severity'] == 3 for x in I_res)
+        and 'corrected memory scrubbing error, channel 1' in I_recs[1])
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -94,6 +111,7 @@ report = {
     'E_wrapped_lines_rejoined': bool(E_ok),
     'F_cli_prompt_skipped': bool(F_ok),
     'H_mcelog_variants_curated': bool(H_ok),
+    'I_kernel_edac_folded_curated': bool(I_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)
