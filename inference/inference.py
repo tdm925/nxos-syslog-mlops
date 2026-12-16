@@ -18,7 +18,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
-from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text  # noqa: E402
+from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, adjust_unknown_code, obfl_facts, obfl_notes  # noqa: E402
+from matcher import split_line, normalize  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
 
 PANIC_RE = re.compile(r'(Panic#\d+)[^\n]*|STACK TRACE GENERATED AT ([^\n]+)', re.I)
@@ -64,33 +65,56 @@ def input_fn(body, content_type):
     panic = {k: (v.group(1) if k == 'at' else v.group(0)).strip() for k, v in panic.items()}
     if panic:
         panic['parts'] = sorted({int(x) for x in re.findall(r'Panic#\d+\s+Part(\d+)', raw, re.I)})
-    return {'lines': lines, 'k': int(data.get('k', 3)), 'version': version, 'model': model, 'panic': panic}
+    facts = obfl_facts(raw) if re.search(r'OBFL|Panic#|Card Uptime Record|Boot History Record', raw) else {}
+    return {'lines': lines, 'k': int(data.get('k', 3)), 'version': version, 'model': model, 'panic': panic,
+            'facts': facts}
 
 
-MAX_RECORDS = 200   # records matched against the catalog per request
+MAX_RECORDS = 200   # different messages matched against the catalog per request (repeats are matched once)
+
+
+def message_key(line):
+    """Same code and same text up to numbers, interfaces and addresses -> same message."""
+    code, _, _, msg = split_line(line)
+    return (code or '', normalize(msg))
 
 
 def predict_fn(req, model):
-    out, lines, matched, skipped = [], [], 0, 0
+    out, lines, cache, skipped = [], [], {}, 0
     for line in req['lines']:
-        r = classify_kernel(line)          # kernel lines are never matched against the Cisco catalog
+        r = classify_kernel(line) or classify_nocode(line)   # never matched against the Cisco catalog
         if r is None:
-            if matched >= MAX_RECORDS:
+            key = message_key(line)
+            if key in cache:                                 # a repeat: reuse the match, keep only the best entry
+                base = cache[key]
+                r = dict(base, results=base['results'][:1])
+            elif len(cache) >= MAX_RECORDS:
                 skipped += 1
                 continue
-            matched += 1
-            r = model['matcher'].match(line, req['k'])
-            r['needs_review'] = r['method'] == 'similarity' and r['confidence'] < LOW_CONFIDENCE
-            r = apply_curated(line, r)
+            else:
+                r = model['matcher'].match(line, req['k'])
+                r['needs_review'] = r['method'] == 'similarity' and r['confidence'] < LOW_CONFIDENCE
+                r = apply_curated(line, adjust_unknown_code(line, r))
+                cache[key] = r
+            r = dict(r)
         r['input'] = line
         out.append(r)
         lines.append(line)
     summary = summarize(lines, out)
+    if req.get('facts'):
+        summary.setdefault('notes', [])[0:0] = obfl_notes(req['facts'])
+        summary['obfl'] = req['facts']
+        if req['facts'].get('panic'):
+            reason = req['facts']['panic']['reason']
+            summary['headline'] = 'Kernel panic: ' + reason
+            summary.setdefault('themes', []).insert(0, {
+                'theme': 'Kernel panic', 'events': 1, 'codes': [], 'worst_severity': 0, 'pattern': True,
+                'advice': summary['notes'].pop(0)})   # shown once, as the first theme
     if skipped:
-        summary.setdefault('notes', []).append(f'Only the first {MAX_RECORDS} log records were analysed; '
-                                               f'{skipped} more were skipped. Paste a shorter fragment.')
+        summary.setdefault('notes', []).append(f'Only the first {MAX_RECORDS} different messages were analysed; '
+                                               f'{skipped} records with other messages were skipped. Paste a shorter fragment.')
     out = [r for r in out if not is_routine_kernel(r)]   # the page does not need a card per boot line
-    if req.get('panic'):
+    if req.get('panic') and not (req.get('facts') or {}).get('panic'):   # reason unknown: point to the rest
         p = req['panic']
         summary.setdefault('notes', []).insert(0,
             'This fragment comes from an OBFL kernel stack trace (' + p.get('id', 'panic record') +
@@ -111,13 +135,19 @@ def predict_fn(req, model):
 
 def related_bugs(bm, results, version, model, top=8):
     """Bugs for the whole fragment: per record matches, merged by bug id."""
-    merged = {}
+    merged, seen = {}, set()
     for r in results:
         best = (r.get('results') or [{}])[0]
+        key = message_key(r['input'])
+        if key in seen:
+            continue                       # a repeat of a message already looked up
+        seen.add(key)
         if r.get('needs_review') or not best.get('code') or is_ok(best['code']):
             continue                       # do not hang bugs on a guess or on a "component is OK" message
         text = r['input'] + ' ' + best.get('explanation', '')
         for b in bm.match(best['code'], text, version, [model] if model else []):
+            if b['how'] == 'text' and (best.get('severity', 7) > 4 or b['score'] < 0.30):
+                continue                   # text-only similarity on a notice/info message is mostly noise
             e = merged.setdefault(b['id'], dict(b, records=0, codes=[]))
             e['records'] += 1
             if best['code'] not in e['codes']:

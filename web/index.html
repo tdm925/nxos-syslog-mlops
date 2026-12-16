@@ -192,7 +192,7 @@
   function themeIcon(name) {
     var n = (name || '').toLowerCase();
     return n.indexOf('memory') >= 0 ? ICONS.memory : n.indexOf('power') >= 0 ? ICONS.power
-         : n.indexOf('interface') >= 0 ? ICONS.link : n.indexOf('routing') >= 0 ? ICONS.routing
+         : n.indexOf('interface') >= 0 || n.indexOf('flapping') >= 0 ? ICONS.link : n.indexOf('routing') >= 0 ? ICONS.routing
          : n.indexOf('process') >= 0 ? ICONS.process : ICONS.other;
   }
 
@@ -275,7 +275,7 @@
     var period = s.period && s.period.first ? esc(s.period.first) + ' – ' + esc(s.period.last) : 'no timestamps';
     var themes = (s.themes || []).map(function (t) {
       return '<div class="theme"><div class="ic">' + themeIcon(t.theme) + '</div><div><b>' + esc(t.theme) + ': ' +
-        esc(t.events) + ' events, worst severity ' + esc(t.worst_severity) + '</b>' + esc(t.advice) + '</div></div>';
+        esc(t.events) + (t.events === 1 ? ' event' : ' events') + ', worst severity ' + esc(t.worst_severity) + '</b>' + esc(t.advice) + '</div></div>';
     }).join('') || '<div class="theme"><div class="ic">' + ICONS.other + '</div><div>' + (s.headline && /^Routine/.test(s.headline) ? 'Nothing to act on in this fragment.'
                                                                   : 'No known pattern across these messages.') + '</div></div>';
     var rows = (s.groups || []).map(function (g) {

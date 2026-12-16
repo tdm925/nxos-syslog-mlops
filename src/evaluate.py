@@ -149,6 +149,73 @@ L_ver = (version_from_text(L_text) == '9.3(9)' and version_from_text('boot nxos6
 L_ok = L_ver and (len(L_recs) == 6 and L_codes == ['KERNEL (info)', 'KERNEL (info)', 'KERNEL (warning)', 'KERNEL (debug)',
                                          'KERNEL (info)', 'KERNEL (problem)'] and 'Part6' not in ' '.join(L_recs))
 
+# M. a long real log: repeated messages matched once (no 200-record cut), daemon text without a code,
+#    transceiver flapping on two ports found as a pattern
+from datetime import datetime as _dt, timedelta as _td
+def _l(t, body):
+    return t.strftime('%Y %b %d %H:%M:%S.000') + ' LEAF-TEST-03 ' + body
+_t0 = _dt(2025, 9, 19, 7, 36, 9)
+M_lines = [_l(_t0, '%PLATFORM-2-PS_OK: Power supply 1 ok (Serial number X)'),
+           _l(_t0, 'stp: Please note that spanning tree port type is changed to "network" port type on vPC peer-link.')]
+M_lines += [_l(_t0 + _td(seconds=40), f'%ETHPORT-5-IF_DOWN_NONE: Interface Ethernet1/{i} is down (Transceiver Absent)')
+            for i in range(1, 301)]
+for c in range(6):
+    for port in ('49', '50'):
+        t = _t0 + _td(minutes=50 + 2.5 * c)
+        M_lines += [_l(t, f'%ETHPORT-5-IF_HARDWARE: Interface Ethernet1/{port}, hardware type changed to No-Transceiver'),
+                    _l(t, f'%ETHPORT-5-IF_DOWN_NONE: Interface Ethernet1/{port} is down (Transceiver Absent)'),
+                    _l(t + _td(seconds=5), f'%ETHPORT-5-IF_HARDWARE: Interface Ethernet1/{port}, hardware type changed to 1G')]
+from summarize import classify_nocode, flapping
+M_recs = split_records('LEAF-TEST-03# show logging logfile\n' + '\n'.join(M_lines) + '\nLEAF-TEST-03#', limit=5000)
+M_flap = flapping(M_recs)
+from summarize import adjust_unknown_code
+_im = '2025 Sep 19 07:36:43.739 LEAF-TEST-03 %IM-5-IM_INTF_STATE: mgmt0 is DOWN in vdc 1'
+_im_r = adjust_unknown_code(_im, m.match(_im))
+M_ok = (_im_r['needs_review'] and _im_r['results'][0]['severity'] == 5) and (len(M_recs) == len(M_lines) and classify_nocode(M_recs[1]) is not None and classify_nocode(M_recs[0]) is None
+        and set(M_flap) == {'Ethernet1/49', 'Ethernet1/50'} and M_flap['Ethernet1/49']['count'] == 6
+        and M_flap['Ethernet1/49']['interval_s'] == 150)
+
+# N: full 'show logging onboard' — panic reason, then OBFL sections after a blank line (not glued to the last kernel record)
+from summarize import obfl_facts, split_records
+N_text = '''LEAF-TEST-01# show logging onboard
+**************************************************************
+        STACK TRACE GENERATED AT Thu Sep 18 19:21:48 2025 MSK
+**************************************************************
+Panic#1 Part1
+<6>[127643.589194] WDT last punched at 127634833346781
+<0>[127643.589211] nxos_panic: Kernel panic - not syncing: WATCHDOG HIT
+<6>[127643.681040] CPU: 0 PID: 0 Comm: swapper/0 Tainted: P           O    4.1.21-WR8.0.0.28-standard #1
+
+----------------------------
+OBFL Exception Log
+----------------------------
+System Errorcode  : 0x40380024 PS_CAPACITY_CHANGE: PowerSupply changed capacity (possibly power cord removal/insertion)
+Error Type        : Warning
+Time              : Fri Aug 29 12:55:31 2025
+
+Thu Sep 18 19:32:07 2025:  Card Uptime Record
+-------------------------------------
+Uptime: 140, 0 days 0 hour(s) 2 minute(s) 20 second(s)
+Reset Reason: Unknown (0)
+
+Wed Sep 17 07:56:36 2025:  Card Uptime Record
+-------------------------------------
+Uptime: 81, 0 days 0 hour(s) 1 minute(s) 21 second(s)
+Reset Reason: Reset Requested by CLI command reload (9)
+
+Boot History Record
+-------------------------------------------------------------------------------
+1    N9K-C93360YC-FX2 1   08/20/25 11:05:00 08/20/25 11:27:48  03:22:48 03:02:35 9.3(2)
+2    N9K-C93360YC-FX2 1   08/20/25 11:30:23 NA                 04:49:00 NA       9.3(9)
+'''
+N_f = obfl_facts(N_text)
+N_recs = split_records(N_text)
+N_ok = (N_f.get('panic', {}).get('reason') == 'WATCHDOG HIT' and N_f['panic'].get('wdt_gap_s') == 8.8
+        and N_f.get('resets', {}).get('known') == [('Reset Requested by CLI command reload (9)', 1)]
+        and [e['code'] for e in N_f.get('exceptions', [])] == ['PS_CAPACITY_CHANGE']
+        and N_f.get('boots', {}).get('versions') == ['9.3(2)', '9.3(9)']
+        and not any('Card Uptime' in r or 'Errorcode' in r for r in N_recs))
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -164,6 +231,8 @@ report = {
     'J_glued_records_split': bool(J_ok),
     'K_boot_log_ok_inner_mce': bool(K_ok),
     'L_kernel_boot_lines_by_level': bool(L_ok),
+    'M_repeats_nocode_flapping': bool(M_ok),
+    'N_obfl_panic_reason_sections': bool(N_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

@@ -4,6 +4,7 @@ Everything here is rule-based (no ML). Texts written by us, not taken from Cisco
 carry source "curated" so the page can show them differently.
 """
 import re
+import collections
 from datetime import datetime, timezone
 
 # A new record starts with a timestamp ("2026 Apr  5 18:47:32.420", "Apr  5 18:47:32"), with %CODE,
@@ -16,6 +17,7 @@ RECORD_START = re.compile(r'^(\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2
 PROMPT_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_.\-]*(?:\([^)]*\)#.*|#\s*$|#\s*(?:sh|show|dir|copy|run|ping|'
                        r'traceroute|clear|attach|terminal|term|conf|configure|exit|end|bash|install|reload|debug|'
                        r'undebug|tac-pac|where|echo)\b.*)$', re.I)
+SEPARATOR_RE = re.compile(r'^[-=*]{10,}$')
 PANIC_PART_RE = re.compile(r'^Panic#\d+\s+Part\d+$', re.I)
 GLUED_RE = re.compile(r'(?<=\S)(?=\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+\S+\s+%[A-Z])')
 TS_RE = re.compile(r'^(?:(\d{4})\s+)?([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}:\d{2}:\d{2})(?:\.\d+)?\s+(\S+)?')
@@ -32,14 +34,16 @@ def split_records(text: str, limit: int = 200):
     # "... - mcelog2024 Jan 21 00:03:17.068 HOST %DAEMON-3-..." -> break before the full timestamp + host + %CODE
     text = GLUED_RE.sub('\n', text)
     lines = [l.rstrip('\r') for l in text.split('\n')]
-    lines = [l for l in lines if l.strip()]
     if not any(RECORD_START.match(l.lstrip()) for l in lines):
-        return [l.strip() for l in lines][:limit]
+        return [l.strip() for l in lines if l.strip()][:limit]
     records = []
     skipping = True  # text before the first record (a CLI prompt, a header) is not log
     for l in lines:
         if PANIC_PART_RE.match(l.strip()):
             continue          # "Panic#1 Part6": a separator inside an OBFL stack trace, not log text
+        if not l.strip() or SEPARATOR_RE.match(l.strip()):
+            skipping = True   # a blank line or a ----/==== rule ends the record (other OBFL sections follow)
+            continue
         if RECORD_START.match(l.lstrip()):
             records.append(l.lstrip())
             skipping = False
@@ -137,6 +141,66 @@ def version_from_text(text: str):
     return f'{m.group(1)}.{m.group(2)}({m.group(3)})' if m else ''
 
 
+# --- facts from the other sections of 'show logging onboard' -------------------------------------------------------
+OBFL_TS = r'([A-Z][a-z]{2} [A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})'
+PANIC_REASON_RE = re.compile(r'\[\s*([\d.]+)\][^\n]*Kernel panic - not syncing: ([^\n]+)')
+STACK_AT_RE = re.compile(r'STACK TRACE GENERATED AT\s+([^\n]+)')
+WDT_RE = re.compile(r'WDT last punched at (\d+)')
+UPTIME_REC_RE = re.compile(OBFL_TS + r':\s+Card Uptime Record\s*\n-+\s*\nUptime: (\d+)[^\n]*\nReset Reason: ([^\n]+)')
+EXC_RE = re.compile(r'System Errorcode\s*:\s*0x[0-9a-fA-F]+ ([A-Z0-9_]+): ([^\n]+)[\s\S]{0,600}?\nTime\s*:\s*([^\n]+)')
+BOOT_ROW_RE = re.compile(r'^\s*\d+\s+(N9K-\S+)\s+\d+\s+(\d\d/\d\d/\d\d \d\d:\d\d:\d\d)\s.*?(\d+\.\d+\(\d+[a-z]?\))\s*$', re.M)
+
+
+def obfl_facts(text: str):
+    """Short findings from OBFL sections that are not log lines: panic reason, reset reasons, exceptions, boots."""
+    facts = {}
+    p = PANIC_REASON_RE.search(text or '')
+    if p:
+        at = STACK_AT_RE.search(text)
+        panic = {'reason': p.group(2).strip(), 'at': at.group(1).strip() if at else None}
+        w = WDT_RE.search(text)
+        if w and 'WATCHDOG' in panic['reason'].upper():
+            panic['wdt_gap_s'] = round(float(p.group(1)) - int(w.group(1)) / 1e9, 1)   # punched at: nanoseconds
+        facts['panic'] = panic
+    resets = [{'at': t, 'uptime_s': int(u), 'reason': r.strip()} for t, u, r in UPTIME_REC_RE.findall(text or '')]
+    known = [r for r in resets if not r['reason'].lower().startswith('unknown')]
+    if resets:
+        facts['resets'] = {'records': len(resets), 'unknown': len(resets) - len(known),
+                           'known': collections.Counter(r['reason'] for r in known).most_common()}
+    exc = [{'code': c, 'text': t.strip(), 'at': a.strip()} for c, t, a in EXC_RE.findall(text or '')]
+    if exc:
+        facts['exceptions'] = exc[:10]
+    boots = BOOT_ROW_RE.findall(text or '')
+    if boots:
+        facts['boots'] = {'count': len(boots), 'card': boots[0][0], 'first': boots[0][1], 'last': boots[-1][1],
+                          'versions': list(dict.fromkeys(v for _, _, v in boots))}
+    return facts
+
+
+def obfl_notes(f: dict):
+    notes = []
+    if f.get('panic'):
+        p = f['panic']
+        msg = f"Kernel panic reason: \"{p['reason']}\"" + (f" (stack trace generated {p['at']})" if p.get('at') else '') + '.'
+        if 'WATCHDOG' in p['reason'].upper():
+            msg += (' The hardware (FPGA) watchdog was not refreshed' +
+                    (f" for {p['wdt_gap_s']} s" if p.get('wdt_gap_s') else '') +
+                    ': the software stopped responding (a hang), and the watchdog reset the switch. '
+                    "Open a Cisco TAC case with the full 'show logging onboard' and 'show tech-support details'.")
+        notes.append(msg)
+    if f.get('resets'):
+        r = f['resets']
+        known = ', '.join(f'{reason} ×{n}' for reason, n in r['known']) or 'none'
+        notes.append(f"Card uptime records: {r['records']}; known reset reasons: {known}; {r['unknown']} with reason Unknown (0).")
+    for e in f.get('exceptions', []):
+        notes.append(f"OBFL exception {e['code']} at {e['at']}: {e['text']}")
+    if f.get('boots'):
+        b = f['boots']
+        notes.append(f"Boot history: {b['count']} boots of {b['card']} from {b['first']} to {b['last']}; "
+                     f"software {' → '.join(b['versions'])}.")
+    return notes
+
+
 def record_meta(record: str):
     m = TS_RE.match(record)
     if not m:
@@ -200,6 +264,24 @@ CURATED = [
 ]
 
 
+def adjust_unknown_code(record: str, match: dict):
+    """The line has its own code, but it is not in the catalog and was matched by text similarity:
+    keep the line's own severity, and flag the match for review when it comes from another facility."""
+    if match.get('method') != 'similarity' or not match.get('results'):
+        return match
+    from matcher import split_line
+    code, fac, _, _ = split_line(record)
+    if not code:
+        return match
+    sev = int(code.split('-')[-2]) if code.split('-')[-2].isdigit() else None
+    best = dict(match['results'][0])
+    other_facility = not best['code'].upper().startswith((fac or '').upper() + '-')
+    if sev is not None:
+        best['severity'] = sev
+    return dict(match, results=[best] + match['results'][1:],
+                needs_review=match.get('needs_review', False) or other_facility)
+
+
 def apply_curated(record: str, match: dict):
     """Replace a weak similarity match with a curated rule when one fits the message text."""
     if match['method'] == 'exact_code':
@@ -255,6 +337,50 @@ ROUTINE_KERNEL_CODE = re.compile(r'KERNEL \((warning|notice|info|debug)\)$')
 
 def is_routine_kernel(match: dict) -> bool:
     return match.get('method') == 'kernel' and match['results'][0]['code'] != 'KERNEL (problem)'
+
+
+# --- a timestamped line without an NX-OS code ("... HOST stp: Please note that ...", "... HOST netstack: ...") ---
+NOCODE_RE = re.compile(r'%[A-Z][A-Za-z0-9_\-]*-[0-7]-[A-Z0-9_]')
+
+
+def classify_nocode(record: str):
+    """A daemon printed text without a message code: do not force a catalog match on it."""
+    ts, _ = record_meta(record)
+    if not ts or NOCODE_RE.search(record):
+        return None
+    entry = {'code': 'NO CODE (daemon text)', 'severity': 6, 'message': '', 'source': 'curated', 'score': 1.0,
+             'explanation': 'A process printed this text without an NX-OS message code, so it is not in the Cisco '
+                            'System Messages Reference. Usually informational; read the text itself.',
+             'action': 'No action is required unless the text itself reports a failure.'}
+    return {'method': 'nocode', 'confidence': 1.0, 'needs_review': False, 'results': [entry]}
+
+
+# --- repeating patterns: a port that keeps losing its transceiver or its link -----------------------------------
+HW_RE = re.compile(r'%ETHPORT-\d-IF_HARDWARE: Interface (\S+?), hardware type changed to No-Transceiver')
+LINKDOWN_RE = re.compile(r'%ETHPORT-\d-IF_DOWN_(?:LINK_FAILURE|NONE): Interface (\S+) is down \((Link failure|Transceiver Absent)')
+FLAP_MIN = 3
+
+
+def flapping(records):
+    """Ports with at least FLAP_MIN transceiver losses (or link failures): {port: {...}}."""
+    ev = {}
+    for r in records:
+        ts, _ = record_meta(r)
+        m = HW_RE.search(r)
+        kind = 'transceiver' if m else None
+        if not m:
+            m = LINKDOWN_RE.search(r)
+            kind = 'link' if m and m.group(2) == 'Link failure' else None
+        if kind and ts:
+            ev.setdefault((m.group(1).rstrip(','), kind), []).append(ts)
+    out = {}
+    for (port, kind), times in ev.items():
+        if len(times) >= FLAP_MIN:
+            times.sort()
+            gaps = sorted((b - a).total_seconds() for a, b in zip(times, times[1:]))
+            out[port] = {'kind': kind, 'count': len(times), 'first': _fmt(times[0]), 'last': _fmt(times[-1]),
+                         'interval_s': int(gaps[len(gaps) // 2]) if gaps else None}
+    return out
 
 
 OK_CODE_RE = re.compile(r'-[0-7]-[A-Z0-9_]*(OK|SUCCESS|ONLINE)\b|STATUS_OK')
@@ -321,12 +447,29 @@ def summarize(records, matches):
     themes = []
     for name, rx, advice in THEMES:
         hit = [g for g in ordered if not g['needs_review'] and not is_ok(g['code'])
-               and not ROUTINE_KERNEL_CODE.match(g['code']) and rx.search(g['code'] + ' ' + g['text'] + ' ' + g['explanation'])]
+               and not ROUTINE_KERNEL_CODE.match(g['code'])
+               and (g['code'] != 'KERNEL (problem)' or name == 'Kernel problems') and rx.search(g['code'] + ' ' + g['text'] + ' ' + g['explanation'])]
         if hit:
             themes.append({'theme': name, 'events': sum(g['count'] for g in hit),
                            'codes': [g['code'] for g in hit], 'worst_severity': min(g['severity'] for g in hit),
                            'advice': advice})
-    themes.sort(key=lambda t: (t['worst_severity'], -t['events']))
+    flaps = flapping(records)
+    for kind, name, advice in (
+            ('transceiver', 'Transceiver flapping',
+             'The switch keeps losing and re-detecting the transceiver in these ports. Typical causes: a faulty, '
+             'unsupported or badly seated transceiver. Check \'show interface <port> transceiver details\', reseat it, '
+             'then try a known-good supported optic.'),
+            ('link', 'Link flapping',
+             'These links keep going down with "Link failure". Check the cable/optics on both ends, '
+             '\'show interface <port> transceiver details\' (light levels) and the error counters.')):
+        ports = {p: f for p, f in flaps.items() if f['kind'] == kind}
+        if ports:
+            detail = '; '.join(f"{p}: {f['count']} times, {f['first']} – {f['last']}" +
+                               (f", about every {round(f['interval_s'] / 60, 1)} min" if f['interval_s'] else '')
+                               for p, f in sorted(ports.items()))
+            themes.append({'theme': name, 'events': sum(f['count'] for f in ports.values()),
+                           'codes': [], 'worst_severity': 3, 'advice': detail + '. ' + advice, 'pattern': True})
+    themes.sort(key=lambda t: (not t.get('pattern', False), t['worst_severity'], -t['events']))
 
     actions, seen = [], set()
     for g in ordered:
