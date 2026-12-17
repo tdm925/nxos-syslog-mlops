@@ -1,6 +1,8 @@
 name: build-gate-deploy
 
 # Push to main -> evaluation gate -> build model -> terraform apply -> smoke test.
+# Weekly (Monday 05:17 UTC) the same pipeline refreshes the Cisco security advisories first; if they did not
+# change, the model archive is byte-identical and terraform has nothing to apply.
 # AWS access: OIDC token -> role github-ci-nxos-syslog (trusted only for this repo, branch main).
 on:
   push:
@@ -14,6 +16,8 @@ on:
       - "requirements.txt"
       - ".github/workflows/**"
   workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   id-token: write   # lets the job request the OIDC token
@@ -33,6 +37,8 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      CISCO_CLIENT_ID: ${{ secrets.CISCO_CLIENT_ID }}   # job level, so a step `if:` can test it (the ID is not secret)
     steps:
       - uses: actions/checkout@v4
 
@@ -54,6 +60,22 @@ jobs:
           aws s3 cp "$DATA_URI" data/nxos_syslog.json --only-show-errors
           aws s3 cp "$BUGS_URI" data/nxos-bugs-kb.json --only-show-errors
           aws s3 cp "$PSIRT_URI" data/psirt.json --only-show-errors || echo "No PSIRT file yet: building without security advisories"
+
+      - name: Refresh Cisco security advisories (PSIRT openVuln API)
+        # skipped when the Cisco API secrets are not set; on any error the build goes on with the file from S3
+        if: ${{ env.CISCO_CLIENT_ID != '' }}
+        continue-on-error: true
+        env:
+          CISCO_CLIENT_SECRET: ${{ secrets.CISCO_CLIENT_SECRET }}   # only this step sees the secret
+        run: |
+          cp data/psirt.json /tmp/psirt.before.json 2>/dev/null || true
+          python scripts/fetch_psirt.py || { cp /tmp/psirt.before.json data/psirt.json 2>/dev/null; exit 1; }
+          if cmp -s data/psirt.json /tmp/psirt.before.json; then
+            echo "Advisories unchanged"
+          else
+            aws s3 cp data/psirt.json "$PSIRT_URI" --only-show-errors
+            echo "Advisories changed: uploaded to $PSIRT_URI"
+          fi
 
       - name: Evaluation gate + build model artifact
         id: build

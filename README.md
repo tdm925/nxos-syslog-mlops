@@ -127,6 +127,9 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
    or in CI: `python scripts/fetch_psirt.py` runs locally (credentials from environment variables or a prompt) and
    writes `data/psirt.json`, which is uploaded to `s3://…/psirt/psirt.json`. Without that file the build still works
    and the page shows no advisories.
+   CI refreshes the advisories every Monday (schedule in `deploy.yml`) with the credentials stored as GitHub Actions
+   secrets `CISCO_CLIENT_ID` / `CISCO_CLIENT_SECRET`. An unchanged file keeps the model archive byte-identical, so
+   the endpoint is only redeployed when Cisco published something new.
 3. Evaluation gate + build. Version = `c-<hash of dataset + model code>`; the archive is byte-identical
    for identical inputs, so a push that does not change the model does not redeploy the endpoint.
 4. `terraform plan` + `apply` against the S3 remote state (`terraform/backend.tf`, native S3 locking).

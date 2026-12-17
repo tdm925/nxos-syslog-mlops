@@ -30,6 +30,7 @@ OUT = pathlib.Path(__file__).resolve().parents[1] / 'data/psirt.json'
 def token():
     cid = os.environ.get('CISCO_CLIENT_ID') or input('Client ID: ').strip()
     sec = os.environ.get('CISCO_CLIENT_SECRET') or getpass.getpass('Client Secret: ').strip()
+    # in CI both come from GitHub Actions secrets; locally from environment variables or a prompt
     body = urllib.parse.urlencode({'grant_type': 'client_credentials', 'client_id': cid,
                                    'client_secret': sec}).encode()
     req = urllib.request.Request(TOKEN_URL, data=body,
@@ -136,8 +137,12 @@ def main(versions):
     if names:
         tens = [n for n in names if n.startswith(('10.2', '10.6'))]
         print('Software Checker has 10.2/10.6 as:', ', '.join(tens[:40]) or 'none')
+    if old and old.get('versions') == data['versions'] and old.get('errors') == data['errors']:
+        data['fetched'] = old.get('fetched', data['fetched'])   # nothing new: keep the file byte-identical,
+        print('No change since', data['fetched'])                # so the model hash and the endpoint stay the same
     OUT.write_text(json.dumps(data, indent=1, ensure_ascii=False))
     print(f'Wrote {OUT}')
+    return 0 if data['versions'] else 1
 
 if __name__ == '__main__':
-    main(sys.argv[1:] or DEFAULT_VERSIONS)
+    sys.exit(main(sys.argv[1:] or DEFAULT_VERSIONS))
