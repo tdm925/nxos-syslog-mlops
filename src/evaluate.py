@@ -176,7 +176,7 @@ M_ok = (_im_r['needs_review'] and _im_r['results'][0]['severity'] == 5) and (len
         and M_flap['Ethernet1/49']['interval_s'] == 150)
 
 # N: full 'show logging onboard' — panic reason, then OBFL sections after a blank line (not glued to the last kernel record)
-from summarize import obfl_facts, split_records
+from summarize import obfl_facts, obfl_notes, split_records
 N_text = '''LEAF-TEST-01# show logging onboard
 **************************************************************
         STACK TRACE GENERATED AT Thu Sep 18 19:21:48 2025 MSK
@@ -207,6 +207,14 @@ Boot History Record
 -------------------------------------------------------------------------------
 1    N9K-C93360YC-FX2 1   08/20/25 11:05:00 08/20/25 11:27:48  03:22:48 03:02:35 9.3(2)
 2    N9K-C93360YC-FX2 1   08/20/25 11:30:23 NA                 04:49:00 NA       9.3(9)
+3    N9K-C93360YC-FX2 1   08/20/25 12:46:00 NA                 03:33:23 NA       9.3(9)
+--------------------------------------------------------
+UPTIME SUMMARY INFORMATION
+--------------------------------------------------------
+First power on        : 08/20/25 11:05:00
+Total uptime          : 6 hours 5 minutes 28 seconds
+Total downtime        : 2 minutes 35 seconds
+Number of resets      : 1
 '''
 N_f = obfl_facts(N_text)
 N_recs = split_records(N_text)
@@ -214,6 +222,8 @@ N_ok = (N_f.get('panic', {}).get('reason') == 'WATCHDOG HIT' and N_f['panic'].ge
         and N_f.get('resets', {}).get('known') == [('Reset Requested by CLI command reload (9)', 1)]
         and [e['code'] for e in N_f.get('exceptions', [])] == ['PS_CAPACITY_CHANGE']
         and N_f.get('boots', {}).get('versions') == ['9.3(2)', '9.3(9)']
+        and N_f.get('uptime_summary', {}).get('resets') == 1
+        and any('do not match' in n for n in obfl_notes(N_f))
         and not any('Card Uptime' in r or 'Errorcode' in r for r in N_recs))
 
 # O: free-text SYSTEM_MSG lines are not matched to the catalog; an unknown code from another facility keeps its own code
@@ -223,7 +233,13 @@ _o2 = classify_sysmsg('2025 Sep 19 07:36:15.972 LEAF-TEST-01 %CRON-3-SYSTEM_MSG:
 _o3 = classify_sysmsg('2025 Sep 19 07:36:10.670 LEAF-TEST-01  %USER-2-SYSTEM_MSG: <<%USBHSD-2-MOUNT>> logflash: online  - usbhsd')
 _ol = '2025 Sep 19 07:36:43.577 LEAF-TEST-01 %CARDCLIENT-2-FPGA_BOOT_PRIMARY: IOFPGA booted from Primary'
 _om = _adj(_ol, m.match(_ol, k=3))
-O_ok = (_o1 and _o1['results'][0]['code'] == 'SYSTEM_MSG (securityd)' and _o1['results'][0]['severity'] == 3
+_o4 = classify_sysmsg('2025 Nov  2 14:16:41.688 LEAF-TEST-01 %USER-3-SYSTEM_MSG: Failed to open file: No such file or '
+                      'directory  - securityd (message repeated 1 time)')
+_th = __import__('summarize').THEMES
+_o5 = [n for n, rx, _ in _th if rx.search('OSPF-5-ADJCHANGE ospf-CORE [23932] Nbr 10.0.0.1 on Ethernet1/52 went DOWN')]
+_o6 = [n for n, rx, _ in _th if rx.search('SYSTEM_MSG (dcos_sshd) pam_aaa:Authentication failed from 10.0.0.4')]
+O_ok = (_o4 and _o4['results'][0]['code'] == 'SYSTEM_MSG (securityd)' and _o5 == ['Routing adjacencies']
+        and _o6 == ['Logins / AAA'] and _o1 and _o1['results'][0]['code'] == 'SYSTEM_MSG (securityd)' and _o1['results'][0]['severity'] == 3
         and _o2 and _o2['results'][0]['code'] == 'SYSTEM_MSG (incrond)' and _o3 is None
         and _om['results'][0]['code'] == 'CARDCLIENT-2-FPGA_BOOT_PRIMARY' and _om['needs_review']
         and _om['results'][0]['severity'] == 2)
@@ -238,6 +254,27 @@ _p1, _p2 = psirt_summary(_pd, '9.3(9)'), psirt_summary(_pd, '10.2(5)')
 P_ok = (_p1['total'] == 3 and [a['id'] for a in _p1['items']] == ['a-crit', 'a-high', 'a-med']
         and list(_p1['counts']) == ['Critical', 'High', 'Medium'] and _p2['available'] is False and 'no data' in _p2['note']
         and psirt_summary(None, '9.3(9)') is None)
+
+# Q: STP dispute storm per port: VLAN count, detected/resolved, VLANs still open at the end
+from summarize import stp_disputes
+_q = stp_disputes([
+    '2025 Nov 14 12:59:57.103 LEAF-TEST-01 %STP-2-DISPUTE_DETECTED: Dispute detected on port port-channel10 on VLAN1128.',
+    '2025 Nov 14 12:59:57.108 LEAF-TEST-01 %STP-2-DISPUTE_DETECTED: Dispute detected on port port-channel10 on VLAN0001.',
+    '2025 Nov 14 12:59:58.849 LEAF-TEST-01 %STP-2-DISPUTE_CLEARED: Dispute resolved for port port-channel10 on VLAN1128.'])
+Q_ok = (list(_q) == ['port-channel10'] and _q['port-channel10']['detected'] == 2
+        and _q['port-channel10']['cleared'] == 1 and _q['port-channel10']['open'] == [1]
+        and _q['port-channel10']['vlans'] == [1, 1128])
+
+# R: an IOS / IOS-XE (Catalyst) log is recognised and not matched to the NX-OS catalog; storm/LACP/NTP themes
+from summarize import detect_platform, classify_ios, record_meta
+_r_lines = ['Nov 14 2025 12:59:50.019 MSK: %STORM_CONTROL-3-FILTERED: A Multicast storm detected on Gi2/0/41.',
+            'Nov 14 2025 13:00:43.646 MSK: %LINEPROTO-5-UPDOWN: Line protocol on Interface Te2/1/2, changed state to down',
+            'Nov 14 2025 13:00:51.369 MSK: %ETC-5-L3DONTBNDL2: Te2/1/2 suspended: LACP currently not enabled on the remote port.',
+            '.Nov 14 2025 13:04:18.743 MSK: NTP Core (NOTICE): Clock synchronization lost.']
+R_ok = (detect_platform(_r_lines) == 'ios' and detect_platform([N_text]) == 'nxos'
+        and classify_ios(_r_lines[0])['results'][0]['code'] == 'STORM_CONTROL-3-FILTERED'
+        and classify_ios(_r_lines[3])['results'][0]['code'] == 'NTP (IOS text)'
+        and record_meta(_r_lines[3])[0] is not None and record_meta(_r_lines[3])[0].year == 2025)
 
 report = {
     'catalog_entries': len(cat),
@@ -258,6 +295,8 @@ report = {
     'N_obfl_panic_reason_sections': bool(N_ok),
     'O_sysmsg_and_unknown_code_kept': bool(O_ok),
     'P_psirt_by_version': bool(P_ok),
+    'Q_stp_dispute_storm': bool(Q_ok),
+    'R_ios_log_recognised': bool(R_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

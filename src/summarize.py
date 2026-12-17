@@ -10,7 +10,9 @@ from datetime import datetime, timezone
 # A new record starts with a timestamp ("2026 Apr  5 18:47:32.420", "Apr  5 18:47:32"), with %CODE,
 # or is a Linux kernel line "<7>[58873454.159445] ..." (OBFL stack traces, dmesg).
 RECORD_START = re.compile(r'^(\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}'
-                          r'|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|%[A-Z]|(?:<\d>)?\[\s*\d+\.\d+\])')
+                          r'|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|%[A-Z]|(?:<\d>)?\[\s*\d+\.\d+\]'
+                          r'|[.*]?[A-Z][a-z]{2}\s+\d{1,2}\s+\d{4}\s+\d{2}:\d{2}:\d{2})')   # IOS-XE: "Nov  8 2025 09:31:37"
+IOS_TS_RE = re.compile(r'^[.*]?([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{4})\s+(\d{2}:\d{2}:\d{2})')
 # CLI prompt with a command, e.g. "LEAF01# show logging logfile | i mcelog" or "sw(config)> ...".
 # NX-OS prompts end with '#'. A bare prompt, a config-mode prompt with anything after it, or an exec prompt
 # with a usual command. Narrow on purpose: a wrapped message tail like "748> test" or "Port# 3" is not a prompt.
@@ -239,6 +241,13 @@ def obfl_notes(f: dict):
 
 
 def record_meta(record: str):
+    i = IOS_TS_RE.match(record)
+    if i:
+        mon, day, year, hms = i.groups()
+        try:
+            return datetime.strptime(f'{year} {mon} {day} {hms}', '%Y %b %d %H:%M:%S'), None
+        except ValueError:
+            return None, None
     m = TS_RE.match(record)
     if not m:
         k = KERNEL_TIME_RE.search(record)    # folded kernel MCE event: wall time decoded from TIME <epoch>
@@ -389,7 +398,8 @@ NOCODE_RE = re.compile(r'%[A-Z][A-Za-z0-9_\-]*-[0-7]-[A-Z0-9_]')
 
 
 SYSMSG_RE = re.compile(r'%(?:USER|DAEMON|CRON|KERN|AUTH|AUTHPRIV|SYSLOG|LOCAL[0-7])-([0-7])-SYSTEM_MSG:\s*(?!.*<<%)'
-                       r'(?P<text>.*?)(?:\s+-\s+(?P<proc>[A-Za-z0-9_.\-]+)(?:\[\d+\])?)?\s*$')
+                       r'(?P<text>.*?)(?:\s+-\s+(?P<proc>[A-Za-z0-9_.\-]+)(?:\[\d+\])?)?'
+                       r'(?:\s*\(message repeated \d+ times?\))?\s*$')
 
 
 def classify_sysmsg(record: str):
@@ -407,6 +417,37 @@ def classify_sysmsg(record: str):
              'action': 'Read the text itself. If it repeats or reports a failure, search it in Bug Search with the '
                        'process name.'}
     return {'method': 'curated', 'confidence': 1.0, 'needs_review': False, 'results': [entry]}
+
+
+IOS_CODE_RE = re.compile(r'%(LINEPROTO|LINK|SYS|SEC_LOGIN|SMART_LIC|ETC|STORM_CONTROL|SPANTREE|DOT1X|ILPOWER|'
+                         r'PLATFORM_ENV|STACKMGR|SW_MATM|PM|CDP|DTP|EC|IOSXE_[A-Z_]+)-\d-')
+NXOS_CODE_RE = re.compile(r'%(ETHPORT|ETH_PORT_CHANNEL|VSHD|USER|DAEMON|SYSMGR|MODULE|VDC_MGR|VPC|NVE|ACLQOS)-\d-')
+CODE_ANY_RE = re.compile(r'%([A-Z][A-Z0-9_]*)-([0-7])-([A-Z0-9_]+)')
+
+
+def detect_platform(records):
+    """'ios' for a Cisco IOS / IOS-XE (Catalyst) log, else 'nxos'. The catalog, bugs and advisories are NX-OS only."""
+    ios = sum(1 for r in records if IOS_TS_RE.match(r) or IOS_CODE_RE.search(r))
+    nx = sum(1 for r in records if NXOS_CODE_RE.search(r))
+    return 'ios' if ios >= 3 and ios > 3 * nx else 'nxos'
+
+
+def classify_ios(record: str):
+    """A record of an IOS / IOS-XE log: shown under its own code, never matched to the NX-OS catalog."""
+    m = CODE_ANY_RE.search(record)
+    if m:
+        code, sev = f'{m.group(1)}-{m.group(2)}-{m.group(3)}', int(m.group(2))
+        expl = ('Cisco IOS / IOS-XE message. This tool explains NX-OS messages only, so the text is not matched; '
+                'look the code up in the System Message Guide of your IOS-XE release.')
+    elif re.search(r'\bNTP\b', record):
+        code, sev = 'NTP (IOS text)', 5 if 'lost' in record.lower() else 6
+        expl = 'IOS-XE NTP process output (sync lost / regained, selected peer).'
+    else:
+        code, sev = 'NO CODE (IOS text)', 6
+        expl = 'Text without a message code (debug or process output of IOS-XE).'
+    return {'method': 'curated', 'confidence': 1.0, 'needs_review': False,
+            'results': [{'code': code, 'severity': sev, 'message': '', 'source': 'IOS', 'score': 1.0,
+                         'explanation': expl, 'action': ''}]}
 
 
 def classify_nocode(record: str):
@@ -449,6 +490,34 @@ def flapping(records):
     return out
 
 
+DISPUTE_RE = re.compile(r'STP-\d-DISPUTE_(DETECTED|CLEARED): Dispute (?:detected|resolved) (?:on|for) port (\S+) '
+                        r'on VLAN0*(\d+)')
+
+
+def stp_disputes(records):
+    """STP dispute storms per port: {port: {detected, cleared, vlans, open, first, last}}."""
+    out = {}
+    for r in records:
+        m = DISPUTE_RE.search(r)
+        if not m:
+            continue
+        ts, _ = record_meta(r)
+        kind, port, vlan = m.group(1), m.group(2), int(m.group(3))
+        d = out.setdefault(port, {'detected': 0, 'cleared': 0, 'vlans': set(), 'state': {}, 'times': []})
+        d['detected' if kind == 'DETECTED' else 'cleared'] += 1
+        d['vlans'].add(vlan)
+        d['state'][vlan] = kind
+        if ts:
+            d['times'].append(ts)
+    for d in out.values():
+        times = sorted(d.pop('times'))
+        d['first'], d['last'] = (_fmt(times[0]), _fmt(times[-1])) if times else (None, None)
+        d['days'] = sorted({t.strftime('%d %b') for t in times})
+        d['open'] = sorted(v for v, k in d.pop('state').items() if k == 'DETECTED')
+        d['vlans'] = sorted(d['vlans'])
+    return out
+
+
 OK_CODE_RE = re.compile(r'-[0-7]-[A-Z0-9_]*(OK|SUCCESS|ONLINE)\b|STATUS_OK')
 
 
@@ -468,13 +537,32 @@ THEMES = [
      'in a maintenance window. Watch for uncorrectable errors or a module reset.'),
     ('Power / fans / temperature', re.compile(r'\bPS_|POWER|\bFAN|\bTEMP(?!ORAR)|THERMAL', re.I),
      "Check 'show environment' and 'show module'; replace the failed PSU/fan tray, check airflow."),
-    ('Interfaces / optics', re.compile(r'IF_DOWN|LINK_FAIL|SFP|TRANSCEIVER|ETHPORT|\bLINK\b', re.I),
+    ('Traffic storms', re.compile(r'STORM_CONTROL|\bstorm detected\b', re.I),
+     'Storm control dropped broadcast/multicast/unicast flooding on a port. Find what is connected there '
+     "('show cdp neighbors', MAC table) and look for a loop or a misbehaving device; check the storm-control level."),
+    ('Port-channel bundling', re.compile(r'L3DONTBNDL|LACP currently not enabled|not bundl|BNDL', re.I),
+     "Members left the port-channel because LACP was not running on the remote side. Check 'show lacp neighbor' "
+     "/ 'show etherchannel summary' on both ends and whether the far end was reloading or reconfigured."),
+    ('Time sync (NTP)', re.compile(r'\bNTP\b|Clock synchronization lost', re.I),
+     "NTP lost and regained sync or a peer was unreachable. Check 'show ntp associations' / 'show ntp peer-status', "
+     'server reachability and stratum; frequent changes between two peers point to unstable servers or path.'),
+    ('Interfaces / optics', re.compile(r'IF_DOWN|LINK_FAIL|SFP|TRANSCEIVER|ETHPORT|\bLINK\b|LINEPROTO', re.I),
      "Check cabling and optics ('show interface transceiver details'), then the remote side."),
     ('Routing adjacencies', re.compile(r'BGP|OSPF|ISIS|EIGRP|ADJCHANGE|NEIGHBOR', re.I),
      'Check whether adjacencies flap together (common cause: link or CPU), then timers and peer state.'),
-    ('Processes / software', re.compile(r'SYSMGR|CORE|CRASH|HAP|RESTART|SERVICE', re.I),
+    ('Spanning tree', re.compile(r'^STP-\d-(?!DISPUTE_)'),
+     "Check 'show spanning-tree summary' and 'show spanning-tree inconsistentports'; topology changes and "
+     "blocked ports usually point to a loop, a one-way link or a configuration mismatch on a trunk."),
+    ('Logins / AAA', re.compile(r'AUTH(?:PRIV)?-\d-SYSTEM_MSG|Authentication fail|illegal user|TACACS|RADIUS|'
+                                r'\bAAA[-_]|LOGIN_FAIL', re.I),
+     "Failed logins: check the source address and the user name ('illegal user' = a name that does not exist), "
+     "AAA server reachability ('show tacacs-server', 'show aaa authentication'), and whether it is a typo or a scan."),
+    # 'ospf-CORE' (an OSPF instance name) must not look like a core dump
+    ('Processes / software', re.compile(r'SYSMGR|\bcore (?:dump|file)|\bshow cores\b|CRASH|\bHAP\b|'
+                                        r'SERVICE_CRASHED|\brestarted\b', re.I),
      "Check 'show cores' and 'show system reset-reason'; a known bug may match the NX-OS release."),
 ]
+PRIORITY_THEMES = {'Traffic storms'}     # shown first, like detected patterns: a storm usually explains the rest
 NO_ACTION = re.compile(r'^\s*no (special )?action is required', re.I)
 
 
@@ -514,11 +602,13 @@ def summarize(records, matches):
     for name, rx, advice in THEMES:
         hit = [g for g in ordered if not g['needs_review'] and not is_ok(g['code'])
                and not ROUTINE_KERNEL_CODE.match(g['code'])
-               and (g['code'] != 'KERNEL (problem)' or name == 'Kernel problems') and rx.search(g['code'] + ' ' + g['text'] + ' ' + g['explanation'])]
+               and (g['code'] != 'KERNEL (problem)' or name == 'Kernel problems')
+               and 'DISPUTE_' not in g['code']        # STP disputes get their own per-port theme below
+               and rx.search(g['code'] + ' ' + g['text'] + ' ' + g['explanation'])]
         if hit:
             themes.append({'theme': name, 'events': sum(g['count'] for g in hit),
                            'codes': [g['code'] for g in hit], 'worst_severity': min(g['severity'] for g in hit),
-                           'advice': advice})
+                           'advice': advice, 'pattern': name in PRIORITY_THEMES})
     flaps = flapping(records)
     for kind, name, advice in (
             ('transceiver', 'Transceiver flapping',
@@ -535,12 +625,24 @@ def summarize(records, matches):
                                for p, f in sorted(ports.items()))
             themes.append({'theme': name, 'events': sum(f['count'] for f in ports.values()),
                            'codes': [], 'worst_severity': 3, 'advice': detail + '. ' + advice, 'pattern': True})
+    for port, d in sorted(stp_disputes(records).items()):
+        state = (f"{len(d['open'])} VLAN(s) still in dispute at the end of the log ({', '.join(map(str, d['open'][:10]))})"
+                 if d['open'] else 'all disputes resolved by the end of the log')
+        themes.append({
+            'theme': f'STP dispute on {port}', 'events': d['detected'] + d['cleared'], 'codes': [],
+            'worst_severity': 2, 'pattern': True,
+            'advice': (f"{d['detected']} detected / {d['cleared']} resolved on {len(d['vlans'])} VLAN(s), "
+                       f"{d['first']} – {d['last']} (days: {', '.join(d['days'])}); {state}. "
+                       'A dispute means the neighbour on this port does not accept the superior BPDUs this switch '
+                       'sends: usually a one-way link, or the two ends disagree on the VLANs or STP mode of the '
+                       "trunk. Check 'show spanning-tree inconsistentports', 'show spanning-tree interface "
+                       f"{port} detail', and compare allowed VLANs, native VLAN and STP mode/priority on both ends.")})
     themes.sort(key=lambda t: (not t.get('pattern', False), t['worst_severity'], -t['events']))
 
     actions, seen = [], set()
     NO_ACTION_CODE = re.compile(r'IF_DOWN_ADMIN_DOWN$')
     for g in ordered:
-        if g['needs_review'] or NO_ACTION.match(g['action']) or g['action'] in seen:
+        if g['needs_review'] or not (g['action'] or '').strip() or NO_ACTION.match(g['action']) or g['action'] in seen:
             continue
         if g['code'].startswith('SYSTEM_MSG') or NO_ACTION_CODE.search(g['code']):
             continue    # free daemon text (generic advice) / a port shut on purpose ("Perform 'no shutdown'" is noise)
@@ -559,8 +661,8 @@ def summarize(records, matches):
                      "not NX-OS system messages and not errors by themselves.")
     ok = [g for g in ordered if is_ok(g['code'])]
     if ok:
-        notes.append(f"{sum(g['count'] for g in ok)} status messages say that a component is OK "
-                     f"({', '.join(g['code'] for g in ok)}). Normal after a boot or a replacement; not counted as problems.")
+        notes.append(f"{sum(g['count'] for g in ok)} OK / success status messages "
+                     f"({', '.join(g['code'] for g in ok)}): good news, not counted as problems.")
     codes = ' '.join(g['code'] for g in ordered)
     if 'MCELOG_LOCATION' in codes and not re.search(r'MCELOG_(CORRECTED|SOCKET)_THRESHOLD|EDAC_MCE', codes):
         notes.append("Only mcelog 'Location' lines are here: they say where the memory errors are, not how many. "

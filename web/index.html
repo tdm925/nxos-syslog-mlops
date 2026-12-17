@@ -321,7 +321,7 @@
       return '<li><span class="code">' + esc(a.code) + '</span>: ' + esc(a.action) + '</li>';
     }).join('');
     var notes = (s.notes || []).map(function (n) { return '<div class="note">' + esc(n) + '</div>'; }).join('');
-    var bugs = renderBugs(s.bugs) + renderPsirt(s.psirt);
+    var bugs = s.platform === 'ios' ? '' : renderBugs(s.bugs) + renderPsirt(s.psirt);   // bugs/advisories: NX-OS only
     return '<div class="card summary">' +
       '<h2>Summary' + (s.headline ? ': ' + esc(s.headline) : '') + '</h2>' +
       '<div class="meta">' + esc(s.records) + ' records · ' + esc(s.recognized) + ' recognized · ' +

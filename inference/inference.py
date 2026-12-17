@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
-from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, adjust_unknown_code, obfl_facts, obfl_notes, psirt_summary  # noqa: E402
+from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, classify_ios, detect_platform, adjust_unknown_code, obfl_facts, obfl_notes, psirt_summary  # noqa: E402
 from matcher import split_line, normalize  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
 
@@ -83,8 +83,12 @@ def message_key(line):
 
 def predict_fn(req, model):
     out, lines, cache, skipped = [], [], {}, 0
+    platform = detect_platform(req['lines'])
     for line in req['lines']:
-        r = classify_kernel(line) or classify_sysmsg(line) or classify_nocode(line)   # never matched against the Cisco catalog
+        if platform == 'ios':
+            r = classify_ios(line)                    # IOS / IOS-XE: own codes only, the catalog is NX-OS
+        else:
+            r = classify_kernel(line) or classify_sysmsg(line) or classify_nocode(line)   # never matched against the Cisco catalog
         if r is None:
             key = message_key(line)
             if key in cache:                                 # a repeat: reuse the match, keep only the best entry
@@ -135,6 +139,15 @@ def predict_fn(req, model):
                                     + (' (parts ' + ', '.join(map(str, p['parts'])) + ')' if p.get('parts') else '')
                                     + ': these are boot messages of that run, not the moments before the panic. '
                                     'Paste the other parts of the same Panic record to see what happened before it.')
+    if platform == 'ios':
+        summary['platform'] = 'ios'
+        summary['headline'] = 'Cisco IOS / IOS-XE log (not NX-OS): ' + summary.get('headline', '')
+        summary.setdefault('notes', []).insert(0, (
+            'This looks like a Cisco IOS / IOS-XE log (for example a Catalyst switch), not NX-OS. Messages are '
+            'shown under their own codes and grouped into themes; their texts, related bugs and security '
+            'advisories are not looked up, because this tool covers NX-OS only.'))
+        return {'model_version': model['meta'].get('version', 'dev'), 'results': out, 'summary': summary,
+                'device': {'version': None, 'model': None}}
     if model['bugs'] is not None and req['version']:
         summary['bugs'] = related_bugs(model['bugs'], out, req['version'], req['model'])
         panic = (req.get('facts') or {}).get('panic')
