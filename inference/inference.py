@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
-from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, adjust_unknown_code, obfl_facts, obfl_notes  # noqa: E402
+from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, adjust_unknown_code, obfl_facts, obfl_notes  # noqa: E402
 from matcher import split_line, normalize  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
 
@@ -82,7 +82,7 @@ def message_key(line):
 def predict_fn(req, model):
     out, lines, cache, skipped = [], [], {}, 0
     for line in req['lines']:
-        r = classify_kernel(line) or classify_nocode(line)   # never matched against the Cisco catalog
+        r = classify_kernel(line) or classify_sysmsg(line) or classify_nocode(line)   # never matched against the Cisco catalog
         if r is None:
             key = message_key(line)
             if key in cache:                                 # a repeat: reuse the match, keep only the best entry

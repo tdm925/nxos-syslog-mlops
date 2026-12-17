@@ -65,7 +65,8 @@ if (report['A_exact_code_top1'] < 0.99 or report['B_no_code_top1'] < args.min_to
         or not report.get('K_boot_log_ok_inner_mce', False)
         or not report.get('L_kernel_boot_lines_by_level', False)
         or not report.get('M_repeats_nocode_flapping', False)
-            or not report.get('N_obfl_panic_reason_sections', False)):
+            or not report.get('N_obfl_panic_reason_sections', False)
+            or not report.get('O_sysmsg_and_unknown_code_kept', False)):
     sys.exit(f'Evaluation gate FAILED: {report}')
 subprocess.run([sys.executable, 'src/evaluate_bugs.py'], cwd=ROOT, check=True)
 bug_report = json.loads((ROOT / 'data/eval_bugs.json').read_text())

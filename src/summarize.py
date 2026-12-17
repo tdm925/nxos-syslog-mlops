@@ -278,8 +278,16 @@ def adjust_unknown_code(record: str, match: dict):
     other_facility = not best['code'].upper().startswith((fac or '').upper() + '-')
     if sev is not None:
         best['severity'] = sev
-    return dict(match, results=[best] + match['results'][1:],
-                needs_review=match.get('needs_review', False) or other_facility)
+    if other_facility:
+        # the closest catalog text is from another facility: show the line's own code, list the others as candidates
+        own = {'code': code, 'severity': sev if sev is not None else best['severity'], 'message': '',
+               'source': 'not in catalog', 'score': 0.0,
+               'explanation': 'This code is not in the Cisco System Messages References used here (9.3, 10.2, 10.4, '
+                              '10.6). The closest catalog texts belong to other facilities and are probably unrelated; '
+                              'read the message itself.',
+               'action': 'Search the code in Cisco documentation or Bug Search; act on the text of the message.'}
+        return dict(match, results=[own] + match['results'][:3], needs_review=True)
+    return dict(match, results=[best] + match['results'][1:], needs_review=match.get('needs_review', False))
 
 
 def apply_curated(record: str, match: dict):
@@ -343,6 +351,27 @@ def is_routine_kernel(match: dict) -> bool:
 NOCODE_RE = re.compile(r'%[A-Z][A-Za-z0-9_\-]*-[0-7]-[A-Z0-9_]')
 
 
+SYSMSG_RE = re.compile(r'%(?:USER|DAEMON|CRON|KERN|AUTH|AUTHPRIV|SYSLOG|LOCAL[0-7])-([0-7])-SYSTEM_MSG:\s*(?!.*<<%)'
+                       r'(?P<text>.*?)(?:\s+-\s+(?P<proc>[A-Za-z0-9_.\-]+)(?:\[\d+\])?)?\s*$')
+
+
+def classify_sysmsg(record: str):
+    """%USER-3-SYSTEM_MSG: <free text> - securityd: a Linux process wrote free text through a syslog facility.
+    It is not an NX-OS message code, so it is not matched against the catalog."""
+    m = SYSMSG_RE.search(record.replace('\n', ' '))
+    if not m:
+        return None
+    proc = m.group('proc') or 'process'
+    entry = {'code': f'SYSTEM_MSG ({proc})', 'severity': int(m.group(1)), 'message': '', 'source': 'curated',
+             'score': 1.0,
+             'explanation': f"The process '{proc}' wrote this free text through a Linux syslog facility "
+                            '(USER, DAEMON, CRON…). It has no NX-OS message code, so it is not in the Cisco System '
+                            'Messages Reference, and its severity is chosen by the process, not by NX-OS.',
+             'action': 'Read the text itself. If it repeats or reports a failure, search it in Bug Search with the '
+                       'process name.'}
+    return {'method': 'curated', 'confidence': 1.0, 'needs_review': False, 'results': [entry]}
+
+
 def classify_nocode(record: str):
     """A daemon printed text without a message code: do not force a catalog match on it."""
     ts, _ = record_meta(record)
@@ -400,7 +429,7 @@ THEMES = [
      'Correctable memory errors keep crossing thresholds: the hardware is likely degrading. '
      "Collect 'show tech-support details', open a Cisco TAC case and plan a module/DIMM replacement "
      'in a maintenance window. Watch for uncorrectable errors or a module reset.'),
-    ('Power / fans / temperature', re.compile(r'\bPS_|POWER|FAN|TEMP|THERMAL', re.I),
+    ('Power / fans / temperature', re.compile(r'\bPS_|POWER|\bFAN|\bTEMP(?!ORAR)|THERMAL', re.I),
      "Check 'show environment' and 'show module'; replace the failed PSU/fan tray, check airflow."),
     ('Interfaces / optics', re.compile(r'IF_DOWN|LINK_FAIL|SFP|TRANSCEIVER|ETHPORT|\bLINK\b', re.I),
      "Check cabling and optics ('show interface transceiver details'), then the remote side."),

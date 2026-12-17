@@ -216,6 +216,18 @@ N_ok = (N_f.get('panic', {}).get('reason') == 'WATCHDOG HIT' and N_f['panic'].ge
         and N_f.get('boots', {}).get('versions') == ['9.3(2)', '9.3(9)']
         and not any('Card Uptime' in r or 'Errorcode' in r for r in N_recs))
 
+# O: free-text SYSTEM_MSG lines are not matched to the catalog; an unknown code from another facility keeps its own code
+from summarize import classify_sysmsg, adjust_unknown_code as _adj
+_o1 = classify_sysmsg('2025 Sep 19 07:36:12.598 LEAF-TEST-01 %USER-3-SYSTEM_MSG: Failed to open file: No such file or directory  - securityd')
+_o2 = classify_sysmsg('2025 Sep 19 07:36:15.972 LEAF-TEST-01 %CRON-3-SYSTEM_MSG: cannot exec process: Resource temporarily unavailable - incrond[19715]')
+_o3 = classify_sysmsg('2025 Sep 19 07:36:10.670 LEAF-TEST-01  %USER-2-SYSTEM_MSG: <<%USBHSD-2-MOUNT>> logflash: online  - usbhsd')
+_ol = '2025 Sep 19 07:36:43.577 LEAF-TEST-01 %CARDCLIENT-2-FPGA_BOOT_PRIMARY: IOFPGA booted from Primary'
+_om = _adj(_ol, m.match(_ol, k=3))
+O_ok = (_o1 and _o1['results'][0]['code'] == 'SYSTEM_MSG (securityd)' and _o1['results'][0]['severity'] == 3
+        and _o2 and _o2['results'][0]['code'] == 'SYSTEM_MSG (incrond)' and _o3 is None
+        and _om['results'][0]['code'] == 'CARDCLIENT-2-FPGA_BOOT_PRIMARY' and _om['needs_review']
+        and _om['results'][0]['severity'] == 2)
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -233,6 +245,7 @@ report = {
     'L_kernel_boot_lines_by_level': bool(L_ok),
     'M_repeats_nocode_flapping': bool(M_ok),
     'N_obfl_panic_reason_sections': bool(N_ok),
+    'O_sysmsg_and_unknown_code_kept': bool(O_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

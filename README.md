@@ -59,6 +59,7 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | L | kernel boot output → grouped by kernel level, not matched to the catalog; `panic=5` / `mtdoops` are not problems | pass |
 | M | 1300-line real log: repeats matched once (no 200-record cut), daemon text without a code not forced onto a catalog entry, transceiver flapping on two ports found as a pattern, an unknown code keeps its own severity | pass |
 | N | full `show logging onboard`: kernel panic reason (WATCHDOG HIT) and watchdog gap read from the stack trace; OBFL sections after it (exception log, card uptime records, boot history) are not glued to the last kernel record and give reset reasons, exceptions and boot count | pass |
+| O | free-text `%USER/DAEMON/CRON-n-SYSTEM_MSG: … - process` lines are labelled by process, not forced onto a catalog code; an unknown code whose closest text is from another facility is shown under its own code and flagged | pass |
 
 Related bugs (`src/evaluate_bugs.py`), same gate:
 
@@ -199,6 +200,7 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 | c-bc0a60633a | catalog 4898 → 6180 codes: System Messages References 10.2(7)M and 10.6(2)F added for codes missing in 9.3 (VPC, PTP, U6RIB, MRIB, ...); CLI prompt rule narrowed (a wrapped `<2748>` tail looked like a `748>` prompt); NX-OS version also from the boot image name; page: compact header | E caught the prompt bug; D now uses held-out entries |
 | c-0a079932f0 | long logs: repeated messages matched once, limit counts different messages; transceiver / link flapping detector (ports, cycles, interval); daemon text without a code; unknown code keeps its own severity and is flagged when matched to another facility; text-only bug matches only for severity 0–4 | + M |
 | c-9afa2b69b2 | full OBFL file: panic reason as the headline, reset reasons, exceptions, boot history; a blank line or a rule ends a record; kernel panic lines feed only the kernel theme | + N |
+| c-6f435d4e55 | SYSTEM_MSG lines by process; unknown codes keep their own name (other-facility candidates only in the details); 'temp' theme no longer matches 'temporarily' / 'attempting' | + O |
 
 ## Known gaps
 
