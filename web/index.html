@@ -26,14 +26,18 @@
   input[type=password], textarea {
     width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
     background: var(--card); font: 14px/1.45 var(--mono); color: var(--text); }
-  textarea { min-height: 170px; resize: vertical; }
+  textarea { display: block; min-height: 170px; resize: vertical; border: 1.5px solid #8a96a6; background: #fbfcfe;
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.06); }
+  textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,0,0,.06), inset 0 1px 3px rgba(0,0,0,.06); }
+  label.plain { font-weight: 400; }
   ::placeholder { font-size: 12px; font-style: italic; color: #9aa3ad; opacity: 1; }
   .row.keyrow { margin-top: 10px; flex-wrap: nowrap; }
   @media (max-width: 560px) { .row.keyrow { flex-wrap: wrap; } }
   .keyrow > label[for=key] { display: inline; margin: 0; white-space: nowrap; }
   .keyrow #key { flex: 1 1 auto; width: auto; min-width: 160px; max-width: 420px; }
   .keyrow .remember { white-space: nowrap; }
-  .device { display: flex; gap: 16px; flex-wrap: wrap; }
+  .device { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; }
+  .device label { margin-top: 0; }
   .device > div { flex: 1 1 240px; }
   .device .other { margin-top: 6px; }
   .device select, .device input { width: 100%; box-sizing: border-box; font: 14px/1.4 var(--mono); padding: 8px; border: 1px solid #c9d2de; border-radius: 6px; }
@@ -85,7 +89,7 @@
   .note { background: var(--warn-bg); color: var(--warn); padding: 8px 12px; border-radius: 8px; margin-top: 12px; font-size: 13px; }
   .cur { font-size: 11px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 99px; padding: 0 6px; }
   details.lines > summary { cursor: pointer; font-weight: 600; margin-top: 18px; }
-  footer { margin-top: 40px; color: var(--muted); font-size: 12px; }
+  footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
   footer a { color: var(--accent); }
   .bst.sir.crit { background: #7f1d1d; color: #fff; } .bst.sir.high { background: #c2410c; color: #fff; }
   .bst.sir.med { background: #a16207; color: #fff; } .bst.sir.low { background: #475569; color: #fff; }
@@ -111,10 +115,9 @@
     <label class="remember"><input id="remember" type="checkbox"> Remember the key in this browser</label>
   </div>
 
-  <label for="lines">Paste Nexus 9000 log lines: syslog, OBFL stack trace, kernel or console output (or describe a symptom in words)</label>
+  <label for="lines" class="plain">Paste Nexus 9000 log lines: syslog, OBFL stack trace, kernel or console output (or describe a symptom in words)</label>
   <textarea id="lines" spellcheck="false"
-    placeholder="2026 Dec 12 09:41:07 LEAF01 %ETHPORT-5-IF_DOWN_LINK_FAILURE: Interface Ethernet1/49 is down (Link failure)"></textarea>
-  <p class="hint">Tip: replace customer IP addresses and device names before pasting. They are not needed for matching.</p>
+    placeholder="Tip: replace customer IP addresses and device names before pasting. They are not needed for matching."></textarea>
 
   <div class="row device">
     <div><label for="ver">NX-OS version (for related bugs)</label>

@@ -266,7 +266,7 @@ Q_ok = (list(_q) == ['port-channel10'] and _q['port-channel10']['detected'] == 2
         and _q['port-channel10']['vlans'] == [1, 1128])
 
 # R: an IOS / IOS-XE (Catalyst) log is recognised and not matched to the NX-OS catalog; storm/LACP/NTP themes
-from summarize import detect_platform, classify_ios, record_meta
+from summarize import detect_platform, classify_ios, record_meta, THEMES
 _r_lines = ['Nov 14 2025 12:59:50.019 MSK: %STORM_CONTROL-3-FILTERED: A Multicast storm detected on Gi2/0/41.',
             'Nov 14 2025 13:00:43.646 MSK: %LINEPROTO-5-UPDOWN: Line protocol on Interface Te2/1/2, changed state to down',
             'Nov 14 2025 13:00:51.369 MSK: %ETC-5-L3DONTBNDL2: Te2/1/2 suspended: LACP currently not enabled on the remote port.',
@@ -274,7 +274,8 @@ _r_lines = ['Nov 14 2025 12:59:50.019 MSK: %STORM_CONTROL-3-FILTERED: A Multicas
 R_ok = (detect_platform(_r_lines) == 'ios' and detect_platform([N_text]) == 'nxos'
         and classify_ios(_r_lines[0])['results'][0]['code'] == 'STORM_CONTROL-3-FILTERED'
         and classify_ios(_r_lines[3])['results'][0]['code'] == 'NTP (IOS text)'
-        and record_meta(_r_lines[3])[0] is not None and record_meta(_r_lines[3])[0].year == 2025)
+        and record_meta(_r_lines[3])[0] is not None and record_meta(_r_lines[3])[0].year == 2025
+        and any(n == 'Smart Licensing' and rx.search('SMART_LIC-3-COMM_FAILED') for n, rx, _ in THEMES))
 
 report = {
     'catalog_entries': len(cat),

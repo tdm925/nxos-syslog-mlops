@@ -557,6 +557,10 @@ THEMES = [
                                 r'\bAAA[-_]|LOGIN_FAIL', re.I),
      "Failed logins: check the source address and the user name ('illegal user' = a name that does not exist), "
      "AAA server reachability ('show tacacs-server', 'show aaa authentication'), and whether it is a typo or a scan."),
+    ('Smart Licensing', re.compile(r'SMART_LIC|LICMGR|\bCSSM\b', re.I),
+     "The switch could not reach Cisco Smart Software Manager (CSSM) or a satellite/on-prem server, or its "
+     "licence registration changed. Check 'show license status' (last communication, registration, transport) "
+     "and DNS, proxy and HTTPS reachability to the licence server."),
     # 'ospf-CORE' (an OSPF instance name) must not look like a core dump
     ('Processes / software', re.compile(r'SYSMGR|\bcore (?:dump|file)|\bshow cores\b|CRASH|\bHAP\b|'
                                         r'SERVICE_CRASHED|\brestarted\b', re.I),
