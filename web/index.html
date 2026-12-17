@@ -24,8 +24,12 @@
     width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
     background: var(--card); font: 14px/1.45 var(--mono); color: var(--text); }
   textarea { min-height: 170px; resize: vertical; }
-  .keyrow { margin-top: 0; }
-  .keyrow #key { width: 50%; flex: 0 1 50%; min-width: 220px; }
+  ::placeholder { font-size: 12px; font-style: italic; color: #9aa3ad; opacity: 1; }
+  .row.keyrow { margin-top: 10px; flex-wrap: nowrap; }
+  @media (max-width: 560px) { .row.keyrow { flex-wrap: wrap; } }
+  .keyrow > label[for=key] { display: inline; margin: 0; white-space: nowrap; }
+  .keyrow #key { flex: 1 1 auto; width: auto; min-width: 160px; max-width: 420px; }
+  .keyrow .remember { white-space: nowrap; }
   .device { display: flex; gap: 16px; flex-wrap: wrap; }
   .device > div { flex: 1 1 240px; }
   .device .other { margin-top: 6px; }
@@ -98,8 +102,8 @@
     </svg>
     <div><h1>NX-OS log explainer</h1><div class="tag">Nexus 9000 · syslog, OBFL and kernel logs · related Cisco bugs</div></div>
   </header>
-  <label for="key">API key</label>
   <div class="row keyrow">
+    <label for="key">API key</label>
     <input id="key" type="password" autocomplete="off" placeholder="your personal key">
     <label class="remember"><input id="remember" type="checkbox"> Remember the key in this browser</label>
   </div>

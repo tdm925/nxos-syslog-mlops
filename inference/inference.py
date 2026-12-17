@@ -109,9 +109,15 @@ def predict_fn(req, model):
         if req['facts'].get('panic'):
             reason = req['facts']['panic']['reason']
             summary['headline'] = 'Kernel panic: ' + reason
-            summary.setdefault('themes', []).insert(0, {
+            # the kernel "problem" lines are the panic dump itself: one theme and one action, not two
+            summary['themes'] = [t for t in summary.get('themes', []) if t.get('theme') != 'Kernel problems']
+            summary['actions'] = [a for a in summary.get('actions', []) if a.get('code') != 'KERNEL (problem)']
+            summary['themes'].insert(0, {
                 'theme': 'Kernel panic', 'events': 1, 'codes': [], 'worst_severity': 0, 'pattern': True,
                 'advice': summary['notes'].pop(0)})   # shown once, as the first theme
+        boots = req['facts'].get('boots')
+        if boots and not (summary.get('period') or {}).get('first'):
+            summary['period'] = {'first': boots['first'], 'last': boots['last'] + ' (OBFL boot history)'}
     if skipped:
         summary.setdefault('notes', []).append(f'Only the first {MAX_RECORDS} different messages were analysed; '
                                                f'{skipped} records with other messages were skipped. Paste a shorter fragment.')
