@@ -9,5 +9,4 @@ data/nxos_syslog.json
 data/nxos_syslog.csv
 data/catalog.json
 data/nxos-bugs-kb.json
-
-*.zip
+data/psirt.json

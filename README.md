@@ -60,6 +60,7 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | M | 1300-line real log: repeats matched once (no 200-record cut), daemon text without a code not forced onto a catalog entry, transceiver flapping on two ports found as a pattern, an unknown code keeps its own severity | pass |
 | N | full `show logging onboard`: kernel panic reason (WATCHDOG HIT) and watchdog gap read from the stack trace; OBFL sections after it (exception log, card uptime records, boot history) are not glued to the last kernel record and give reset reasons, exceptions and boot count | pass |
 | O | free-text `%USER/DAEMON/CRON-n-SYSTEM_MSG: … - process` lines are labelled by process, not forced onto a catalog code; an unknown code whose closest text is from another facility is shown under its own code and flagged | pass |
+| P | security advisories are looked up by the stated NX-OS version and listed Critical first; a version that was not fetched says so | pass |
 
 Related bugs (`src/evaluate_bugs.py`), same gate:
 
@@ -69,6 +70,7 @@ Related bugs (`src/evaluate_bugs.py`), same gate:
 | G2 | ordinary messages (interface up, config, LLDP) on four NX-OS versions → no bugs | 0 false positives |
 | G3 | version status of bugs checked by hand in Cisco Bug Search Tool | all correct |
 | G4 | platform filter: other platforms hidden, the right Nexus 9300 families shown | all correct |
+| G5 | a WATCHDOG HIT panic on 9.3(9) finds CSCwd53591 (silent reload due to watchdog timeout, fixed in 9.3(13)) | pass |
 
 Tests H–L each come from a real fragment from work that the earlier tests did not catch
 (memory-error cases: mcelog thresholds, OBFL panic records, a boot console log). Every fix is pinned by
@@ -120,7 +122,11 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 
 1. AWS credentials via OIDC: role `github-ci-nxos-syslog`, trusted only for `repo:tdm925@37924477/nxos-syslog-mlops@1494828857:ref:refs/heads/main`
    (`iam/github-ci-trust-policy.json`). No access keys stored in GitHub.
-2. Dataset and bug list from the versioned bucket `nxos-syslog-data-*` (not in git).
+2. Dataset, bug list and security advisories from the versioned bucket `nxos-syslog-data-*` (not in git).
+   Security advisories come from the Cisco PSIRT openVuln API. The Cisco API credentials are not stored in the repo
+   or in CI: `python scripts/fetch_psirt.py` runs locally (credentials from environment variables or a prompt) and
+   writes `data/psirt.json`, which is uploaded to `s3://…/psirt/psirt.json`. Without that file the build still works
+   and the page shows no advisories.
 3. Evaluation gate + build. Version = `c-<hash of dataset + model code>`; the archive is byte-identical
    for identical inputs, so a push that does not change the model does not redeploy the endpoint.
 4. `terraform plan` + `apply` against the S3 remote state (`terraform/backend.tf`, native S3 locking).
@@ -201,6 +207,8 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 | c-0a079932f0 | long logs: repeated messages matched once, limit counts different messages; transceiver / link flapping detector (ports, cycles, interval); daemon text without a code; unknown code keeps its own severity and is flagged when matched to another facility; text-only bug matches only for severity 0–4 | + M |
 | c-9afa2b69b2 | full OBFL file: panic reason as the headline, reset reasons, exceptions, boot history; a blank line or a rule ends a record; kernel panic lines feed only the kernel theme | + N |
 | c-6f435d4e55 | SYSTEM_MSG lines by process; unknown codes keep their own name (other-facility candidates only in the details); 'temp' theme no longer matches 'temporarily' / 'attempting' | + O |
+| c-6b02a4e1e9 | advice for kernel panics and reset reasons from Cisco TAC note 221551 (watchdog, parity/PCIe, process crash, power, CLI reload); bugs are also looked up by the panic reason | + G5 |
+| c-99f51d41d1 | Cisco security advisories (PSIRT openVuln API) for the stated version on Nexus 9000; optional `psirt.json` in the private bucket | + P |
 
 ## Known gaps
 

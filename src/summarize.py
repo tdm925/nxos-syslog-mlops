@@ -182,16 +182,35 @@ def obfl_notes(f: dict):
     if f.get('panic'):
         p = f['panic']
         msg = f"Kernel panic reason: \"{p['reason']}\"" + (f" (stack trace generated {p['at']})" if p.get('at') else '') + '.'
-        if 'WATCHDOG' in p['reason'].upper():
+        r = p['reason'].upper()
+        if 'WATCHDOG' in r:
             msg += (' The hardware (FPGA) watchdog was not refreshed' +
                     (f" for {p['wdt_gap_s']} s" if p.get('wdt_gap_s') else '') +
                     ': the software stopped responding (a hang), and the watchdog reset the switch. '
-                    "Open a Cisco TAC case with the full 'show logging onboard' and 'show tech-support details'.")
+                    'Cisco TAC note 221551: check known bugs for this NX-OS release (see the bugs below); if it '
+                    "recurs, collect 'show logging onboard kernel-trace', 'stack-trace' and 'exception-log', "
+                    "'show system reset-reason', 'show processes log details' and logflash:log/messages, "
+                    'and open a service request.')
+        elif 'PCIE' in r or 'PARITY' in r or 'L2CACHE' in r or 'CACHE ERROR' in r:
+            msg += (' Cisco TAC note 221551: a parity or fatal PCIe error makes the switch reload to avoid '
+                    'processing bad data. Watch for 48 hours: a single event is transient; if it repeats, the '
+                    'hardware is faulty and should be replaced.')
+        else:
+            msg += (" Collect 'show logging onboard stack-trace', 'kernel-trace' and 'exception-log' and "
+                    "'show system reset-reason', check known bugs for this release, and open a service request.")
         notes.append(msg)
     if f.get('resets'):
         r = f['resets']
         known = ', '.join(f'{reason} ×{n}' for reason, n in r['known']) or 'none'
-        notes.append(f"Card uptime records: {r['records']}; known reset reasons: {known}; {r['unknown']} with reason Unknown (0).")
+        msg = f"Card uptime records: {r['records']}; known reset reasons: {known}; {r['unknown']} with reason Unknown (0)."
+        reasons = ' '.join(x for x, _ in r['known']).lower()
+        if 'reload' in reasons or 'upgrade' in reasons:
+            msg += ' A reload by CLI or upgrade is expected; the accounting log shows who ran it.'
+        if 'fatal module error' in reasons:
+            msg += " Fatal Module Error is a process crash (HA policy reset): run 'show cores' and open a case."
+        if 'powercycled' in reasons.replace(' ', ''):
+            msg += ' Module PowerCycled: check PSU cords, the inlet circuit and PDU alarms.'
+        notes.append(msg)
     for e in f.get('exceptions', []):
         notes.append(f"OBFL exception {e['code']} at {e['at']}: {e['text']}")
     if f.get('boots'):
@@ -541,3 +560,30 @@ def summarize(records, matches):
         'notes': notes,
         'disclaimer': 'Rule-based summary. Texts marked "curated" are written for this tool, not taken from Cisco documentation.',
     }
+
+
+# --- Cisco security advisories (PSIRT openVuln) for the stated NX-OS version ----------------------------------------
+SIR_ORDER = {'Critical': 0, 'High': 1, 'Medium': 2, 'Low': 3, 'Informational': 4}
+
+
+def psirt_summary(data, version, top=10):
+    """Advisories that Cisco Software Checker lists for this version on Nexus 9000 (None if not fetched)."""
+    if not data or not version:
+        return None
+    advs = (data.get('versions') or {}).get(version)
+    if advs is None:
+        err = (data.get('errors') or {}).get(version, '')
+        note = ('Cisco Software Checker (PSIRT openVuln API) has no data for this NX-OS version, so security '
+                'advisories cannot be listed here; check the Cisco Security Advisories page.'
+                if '406' in err or 'not in Cisco Software Checker' in err
+                else 'Security advisories were not fetched for this version.')
+        return {'version': version, 'fetched': data.get('fetched'), 'available': False, 'items': [], 'counts': {},
+                'note': note}
+    advs = sorted(advs, key=lambda a: (SIR_ORDER.get(a.get('sir'), 9), a.get('published') or ''), reverse=False)
+    counts = collections.Counter(a.get('sir') or 'Unknown' for a in advs)
+    return {'version': version, 'fetched': data.get('fetched'), 'available': True, 'total': len(advs),
+            'counts': dict(sorted(counts.items(), key=lambda kv: SIR_ORDER.get(kv[0], 9))),
+            'items': advs[:top],
+            'note': 'Cisco Security Advisories from the PSIRT openVuln API (Cisco Software Checker) for this NX-OS '
+                    'version on Nexus 9000. They apply to the version, not to the log; check each advisory for '
+                    'the features it needs.'}

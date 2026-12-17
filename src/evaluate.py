@@ -228,6 +228,17 @@ O_ok = (_o1 and _o1['results'][0]['code'] == 'SYSTEM_MSG (securityd)' and _o1['r
         and _om['results'][0]['code'] == 'CARDCLIENT-2-FPGA_BOOT_PRIMARY' and _om['needs_review']
         and _om['results'][0]['severity'] == 2)
 
+# P: security advisories are looked up by the stated version and sorted Critical first
+from summarize import psirt_summary
+_pd = {'fetched': '2026-12-17', 'versions': {'9.3(9)': [
+    {'id': 'a-med', 'sir': 'Medium', 'published': '2024-01-01'}, {'id': 'a-crit', 'sir': 'Critical', 'published': '2026-10-07'},
+    {'id': 'a-high', 'sir': 'High', 'published': '2025-02-26'}]}}
+_pd['errors'] = {'10.2(5)': '10.2(5)F: HTTP 406 {"errorCode":"INVALID_NXOS_VERSION"}'}
+_p1, _p2 = psirt_summary(_pd, '9.3(9)'), psirt_summary(_pd, '10.2(5)')
+P_ok = (_p1['total'] == 3 and [a['id'] for a in _p1['items']] == ['a-crit', 'a-high', 'a-med']
+        and list(_p1['counts']) == ['Critical', 'High', 'Medium'] and _p2['available'] is False and 'no data' in _p2['note']
+        and psirt_summary(None, '9.3(9)') is None)
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -246,6 +257,7 @@ report = {
     'M_repeats_nocode_flapping': bool(M_ok),
     'N_obfl_panic_reason_sections': bool(N_ok),
     'O_sysmsg_and_unknown_code_kept': bool(O_ok),
+    'P_psirt_by_version': bool(P_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

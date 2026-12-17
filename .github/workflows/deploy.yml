@@ -27,6 +27,7 @@ env:
   AWS_REGION: eu-north-1
   DATA_URI: s3://nxos-syslog-data-220147487199/nxos_syslog.json
   BUGS_URI: s3://nxos-syslog-data-220147487199/bugs/nxos-bugs-kb.json
+  PSIRT_URI: s3://nxos-syslog-data-220147487199/psirt/psirt.json
 
 jobs:
   deploy:
@@ -52,6 +53,7 @@ jobs:
         run: |
           aws s3 cp "$DATA_URI" data/nxos_syslog.json --only-show-errors
           aws s3 cp "$BUGS_URI" data/nxos-bugs-kb.json --only-show-errors
+          aws s3 cp "$PSIRT_URI" data/psirt.json --only-show-errors || echo "No PSIRT file yet: building without security advisories"
 
       - name: Evaluation gate + build model artifact
         id: build

@@ -80,6 +80,8 @@
   details.lines > summary { cursor: pointer; font-weight: 600; margin-top: 18px; }
   footer { margin-top: 40px; color: var(--muted); font-size: 12px; }
   footer a { color: var(--accent); }
+  .bst.sir.crit { background: #7f1d1d; color: #fff; } .bst.sir.high { background: #c2410c; color: #fff; }
+  .bst.sir.med { background: #a16207; color: #fff; } .bst.sir.low { background: #475569; color: #fff; }
 </style>
 </head>
 <body>
@@ -139,6 +141,7 @@
     "Curated" texts are written for this tool (mcelog, kernel machine-check errors, status messages), not taken from Cisco.<br>
     Linux kernel lines are not matched to the Cisco catalog: they are grouped by kernel level, machine-check errors are decoded.<br>
     Related bugs: Nexus 9000 NX-OS release notes 9.3, 10.2, 10.6 and manual checks in Cisco Bug Search Tool, Dec 2026.<br>
+    Security advisories: Cisco PSIRT openVuln API (Cisco Software Checker), Nexus 9000.<br>
     How it works: <a href="https://github.com/tdm925/nxos-syslog-mlops" target="_blank" rel="noopener">github.com/tdm925/nxos-syslog-mlops</a></footer>
 </main>
 
@@ -270,6 +273,28 @@
     return '<div class="acts bugs">' + head + '<ul>' + items + '</ul><p class="hint">' + esc(b.note) + '</p></div>';
   }
 
+  var SIR_CLASS = {Critical: 'crit', High: 'high', Medium: 'med', Low: 'low'};
+  function sirBadge(x) { return '<span class="bst sir ' + (SIR_CLASS[x] || 'known') + '">' + esc(x || '?') + '</span>'; }
+  function renderPsirt(p) {
+    if (!p) return '';
+    var head = '<b>Cisco security advisories</b> <span class="hint">for NX-OS ' + esc(p.version) + ' on Nexus 9000' +
+      (p.fetched ? ', as of ' + esc(p.fetched) : '') + '</span>';
+    if (!p.available) return '<div class="acts bugs">' + head + '<p class="hint">' + esc(p.note) + '</p></div>';
+    if (!p.total) return '<div class="acts bugs">' + head + '<p class="hint">None listed for this version.</p></div>';
+    var counts = Object.keys(p.counts).map(function (k) { return sirBadge(k) + ' ' + esc(p.counts[k]); }).join(' ');
+    var items = p.items.map(function (a) {
+      return '<li><a href="' + esc(a.url) + '" target="_blank" rel="noopener"><span class="code">' + esc(a.id) + '</span></a>' +
+        sirBadge(a.sir) + (a.cvss ? '<span class="bst known">CVSS ' + esc(a.cvss) + '</span>' : '') +
+        '<br>' + esc(a.title) +
+        '<br><span class="hint">published ' + esc(a.published) +
+        (a.first_fixed && a.first_fixed.length ? ' · first fixed: ' + esc(a.first_fixed.join(', ')) : '') +
+        (a.bugs && a.bugs.length ? ' · ' + esc(a.bugs.slice(0, 3).join(', ')) : '') + '</span></li>';
+    }).join('');
+    return '<div class="acts bugs">' + head + '<p>' + esc(p.total) + ' advisories: ' + counts + '</p>' +
+      '<details><summary>Top ' + esc(p.items.length) + ' by severity</summary><ul>' + items + '</ul></details>' +
+      '<p class="hint">' + esc(p.note) + '</p></div>';
+  }
+
   function renderSummary(s, version, results) {
     if (!s) return '';
     var period = s.period && s.period.first ? esc(s.period.first) + ' – ' + esc(s.period.last) : 'no timestamps';
@@ -290,7 +315,7 @@
       return '<li><span class="code">' + esc(a.code) + '</span>: ' + esc(a.action) + '</li>';
     }).join('');
     var notes = (s.notes || []).map(function (n) { return '<div class="note">' + esc(n) + '</div>'; }).join('');
-    var bugs = renderBugs(s.bugs);
+    var bugs = renderBugs(s.bugs) + renderPsirt(s.psirt);
     return '<div class="card summary">' +
       '<h2>Summary' + (s.headline ? ': ' + esc(s.headline) : '') + '</h2>' +
       '<div class="meta">' + esc(s.records) + ' records · ' + esc(s.recognized) + ' recognized · ' +

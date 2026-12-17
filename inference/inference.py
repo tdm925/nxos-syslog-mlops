@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
-from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, adjust_unknown_code, obfl_facts, obfl_notes  # noqa: E402
+from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, adjust_unknown_code, obfl_facts, obfl_notes, psirt_summary  # noqa: E402
 from matcher import split_line, normalize  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
 
@@ -37,7 +37,9 @@ def model_fn(model_dir):
     meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}
     bugs_path = os.path.join(model_dir, 'bugs.json')
     bugs = BugMatcher.load(bugs_path) if os.path.exists(bugs_path) else None
-    return {'matcher': Matcher(catalog), 'bugs': bugs, 'meta': meta}
+    psirt_path = os.path.join(model_dir, 'psirt.json')
+    psirt = json.load(open(psirt_path)) if os.path.exists(psirt_path) else None
+    return {'matcher': Matcher(catalog), 'bugs': bugs, 'meta': meta, 'psirt': psirt}
 
 
 def input_fn(body, content_type):
@@ -129,6 +131,13 @@ def predict_fn(req, model):
                                     'Paste the other parts of the same Panic record to see what happened before it.')
     if model['bugs'] is not None and req['version']:
         summary['bugs'] = related_bugs(model['bugs'], out, req['version'], req['model'])
+        panic = (req.get('facts') or {}).get('panic')
+        if panic:                          # look up the panic reason itself, as TAC note 221551 recommends
+            summary['bugs'] = add_panic_bugs(model['bugs'], summary['bugs'], panic['reason'],
+                                             req['version'], req['model'])
+    ps = psirt_summary(model.get('psirt'), req['version'])
+    if ps:
+        summary['psirt'] = ps
     return {'model_version': model['meta'].get('version', 'dev'), 'results': out, 'summary': summary,
             'device': {'version': req['version'] or None, 'model': req['model'] or None}}
 
@@ -157,6 +166,18 @@ def related_bugs(bm, results, version, model, top=8):
     return {'version': version, 'model': model or None, 'items': out,
             'note': 'Possible matches from Cisco release notes and Bug Search Tool; check the bug in BST '
                     'before acting. Status is for the stated NX-OS version.'}
+
+
+def add_panic_bugs(bm, bugs, reason, version, model, min_score=0.30):
+    """Bugs whose text matches the kernel panic reason (e.g. watchdog timeout), merged first into the list."""
+    text = f'Kernel panic - not syncing: {reason}. Unexpected reload.'
+    if 'WATCHDOG' in reason.upper():
+        text += ' Reload due to watchdog timeout (software hang).'
+    items = [i for i in bugs['items'] if i['id']]
+    have = {i['id'] for i in items}
+    found = [dict(b, records=1, codes=['Kernel panic']) for b in bm.match('', text, version, [model] if model else [], top=5)
+             if b['score'] >= min_score and b['id'] not in have]
+    return dict(bugs, items=(found + items)[:8])
 
 
 def output_fn(prediction, accept):

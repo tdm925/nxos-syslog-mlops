@@ -1,4 +1,4 @@
-"""Gate for the bug knowledge base (tests G1-G4). Writes data/eval_bugs.json.
+"""Gate for the bug knowledge base (tests G1-G5). Writes data/eval_bugs.json.
 
 G1  a syslog line quoted in a bug (severity 0-4) finds that bug in the top 5 candidates.
     Optimistic: the query comes from the bug text itself. Real log -> bug pairs are still to be added.
@@ -74,12 +74,18 @@ g4_fail = [f'{b}: got {platform_match(bug_platforms(bm.bugs[by_id[b]]), my_fams)
            for b, want in EXPECT_PLATFORM
            if platform_match(bug_platforms(bm.bugs[by_id[b]]), my_fams) is not want]
 
+# G5: a watchdog kernel panic on 9.3(9) finds the silent-reload watchdog bug fixed in 9.3(13) (TAC note 221551)
+_g5 = bm.match('', 'Kernel panic - not syncing: WATCHDOG HIT. Unexpected reload. Reload due to watchdog timeout '
+                   '(software hang).', '9.3(9)', ['N9K-C93360YC-FX2'], top=5)
+g5_ok = any(b['id'] == 'CSCwd53591' and b['status'] == 'affects_fixed_later' for b in _g5)
+
 report = {
     'bugs_in_kb': len(bm.bugs),
     'G1_quoted_line_recall_at5': round(hit / total, 3), 'G1_n': total,
     'G2_benign_false_positives': len(false_pos), 'G2_details': false_pos,
     'G3_status_failures': g3_fail,
     'G4_platform_failures': g4_fail,
+    'G5_watchdog_panic_bug': g5_ok,
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_bugs.json', 'w'), indent=1)
