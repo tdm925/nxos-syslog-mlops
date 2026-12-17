@@ -151,6 +151,10 @@ EXC_RE = re.compile(r'System Errorcode\s*:\s*0x[0-9a-fA-F]+ ([A-Z0-9_]+): ([^\n]
 BOOT_ROW_RE = re.compile(r'^\s*\d+\s+(N9K-\S+)\s+\d+\s+(\d\d/\d\d/\d\d \d\d:\d\d:\d\d)\s.*?(\d+\.\d+\(\d+[a-z]?\))\s*$', re.M)
 
 
+UPTIME_SUM_RE = re.compile(r'First power on\s*:\s*([^\n]+)\nTotal uptime\s*:\s*([^\n]+)\n'
+                           r'Total downtime\s*:\s*([^\n]+)\nNumber of resets\s*:\s*(\d+)')
+
+
 def obfl_facts(text: str):
     """Short findings from OBFL sections that are not log lines: panic reason, reset reasons, exceptions, boots."""
     facts = {}
@@ -170,6 +174,10 @@ def obfl_facts(text: str):
     exc = [{'code': c, 'text': t.strip(), 'at': a.strip()} for c, t, a in EXC_RE.findall(text or '')]
     if exc:
         facts['exceptions'] = exc[:10]
+    up = UPTIME_SUM_RE.search(text or '')
+    if up:
+        facts['uptime_summary'] = {'first_power_on': up.group(1).strip(), 'total_uptime': up.group(2).strip(),
+                                   'total_downtime': up.group(3).strip(), 'resets': int(up.group(4))}
     boots = BOOT_ROW_RE.findall(text or '')
     if boots:
         facts['boots'] = {'count': len(boots), 'card': boots[0][0], 'first': boots[0][1], 'last': boots[-1][1],
@@ -217,6 +225,16 @@ def obfl_notes(f: dict):
         b = f['boots']
         notes.append(f"Boot history: {b['count']} boots of {b['card']} from {b['first']} to {b['last']}; "
                      f"software {' → '.join(b['versions'])}.")
+    if f.get('uptime_summary'):
+        u = f['uptime_summary']
+        msg = (f"OBFL uptime summary: first power on {u['first_power_on']}, total uptime {u['total_uptime']}, "
+               f"total downtime {u['total_downtime']}, {u['resets']} reset(s).")
+        records = max((f.get('boots') or {}).get('count', 0) - 1, (f.get('resets') or {}).get('records', 0) - 1)
+        if records > u['resets']:
+            msg += (f" These totals do not match the detailed records in the same output "
+                    f"({(f.get('boots') or {}).get('count', '?')} boots, "
+                    f"{(f.get('resets') or {}).get('records', '?')} card uptime records); rely on the detailed records.")
+        notes.append(msg)
     return notes
 
 
@@ -520,9 +538,12 @@ def summarize(records, matches):
     themes.sort(key=lambda t: (not t.get('pattern', False), t['worst_severity'], -t['events']))
 
     actions, seen = [], set()
+    NO_ACTION_CODE = re.compile(r'IF_DOWN_ADMIN_DOWN$')
     for g in ordered:
         if g['needs_review'] or NO_ACTION.match(g['action']) or g['action'] in seen:
             continue
+        if g['code'].startswith('SYSTEM_MSG') or NO_ACTION_CODE.search(g['code']):
+            continue    # free daemon text (generic advice) / a port shut on purpose ("Perform 'no shutdown'" is noise)
         seen.add(g['action'])
         actions.append({'code': g['code'], 'action': g['action'], 'source': g['source']})
 
