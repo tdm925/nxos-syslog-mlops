@@ -140,7 +140,8 @@ def main(versions):
     if old and old.get('versions') == data['versions'] and old.get('errors') == data['errors']:
         data['fetched'] = old.get('fetched', data['fetched'])   # nothing new: keep the file byte-identical,
         print('No change since', data['fetched'])                # so the model hash and the endpoint stay the same
-    OUT.write_text(json.dumps(data, indent=1, ensure_ascii=False))
+    # always LF: a file written on Windows (CRLF) would differ byte-wise from the CI copy and trigger a redeploy
+    OUT.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding='utf-8', newline='\n')
     print(f'Wrote {OUT}')
     return 0 if data['versions'] else 1
 
