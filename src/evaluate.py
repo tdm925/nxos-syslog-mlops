@@ -303,6 +303,26 @@ S_ok = (_s_ctx.get('po10') == 'Eth1/2, Eth1/47 \u2192 ACCESS-TEST-01 (C9300L-48T
         and 'ACCESS-TEST-01' in _s_sum['themes'][0]['theme'] and len(_s_sum['notes']) == 1
         and neighbor_context('2026 Dec 12 09:41:07 LEAF01 %ETHPORT-5-IF_DOWN_LINK_FAILURE: Interface Ethernet1/49') == {})
 
+# T: a port-channel that lost all members is a theme (with the members and why); a config change is not
+from summarize import pc_outages
+_t_lines = [
+    '2025 Nov 14 12:17:55.372 LEAF-TEST-01 %ETHPORT-5-IF_DOWN_NONE: Interface port-channel229 is down (None)',
+    '2025 Nov 14 12:17:55.376 LEAF-TEST-01 %ETH_PORT_CHANNEL-5-PORT_DOWN: port-channel229: Ethernet1/31 is down',
+    '2025 Nov 14 12:17:55.428 LEAF-TEST-01 %ETHPORT-5-IF_DOWN_CFG_CHANGE: Interface Ethernet1/31 is down(Config change)',
+    '2025 Nov 14 12:18:23.781 LEAF-TEST-01 %ETHPORT-5-IF_DOWN_PORT_CHANNEL_MEMBERS_DOWN: Interface port-channel229 is down (No operational members)',
+    '2025 Nov 14 12:18:45.969 LEAF-TEST-01 %ETHPORT-5-IF_UP: Interface port-channel229 is up in mode trunk',
+    '2025 Nov 14 13:00:42.658 LEAF-TEST-01 %ETH_PORT_CHANNEL-5-PORT_DOWN: port-channel10: Ethernet1/47 is down',
+    '2025 Nov 14 13:00:42.717 LEAF-TEST-01 %ETHPORT-5-IF_DOWN_INITIALIZING: Interface Ethernet1/47 is down (Initializing)',
+    '2025 Nov 14 13:00:47.873 LEAF-TEST-01 %ETH_PORT_CHANNEL-5-PORT_DOWN: port-channel10: Ethernet1/2 is down',
+    '2025 Nov 14 13:00:47.952 LEAF-TEST-01 %ETHPORT-5-IF_DOWN_PORT_CHANNEL_MEMBERS_DOWN: Interface port-channel10 is down (No operational members)',
+    '2025 Nov 14 13:00:48.163 LEAF-TEST-01 %ETHPORT-5-IF_DOWN_INITIALIZING: Interface Ethernet1/2 is down (Initializing)',
+    '2025 Nov 14 13:00:51.046 LEAF-TEST-01 %ETHPORT-5-IF_UP: Interface port-channel10 is up in mode trunk',
+]
+_t_out = pc_outages(_t_lines)
+T_ok = (len(_t_out) == 2 and _t_out[0]['config'] and not _t_out[1]['config']
+        and _t_out[1]['port'] == 'port-channel10' and _t_out[1]['seconds'] == 4
+        and _t_out[1]['members'] == ['Ethernet1/47 (Initializing)', 'Ethernet1/2 (Initializing)'])
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -325,6 +345,7 @@ report = {
     'Q_stp_dispute_storm': bool(Q_ok),
     'R_ios_log_recognised': bool(R_ok),
     'S_neighbors_from_cdp': bool(S_ok),
+    'T_port_channel_outage': bool(T_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

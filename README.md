@@ -61,6 +61,10 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | N | full `show logging onboard`: kernel panic reason (WATCHDOG HIT) and watchdog gap read from the stack trace; OBFL sections after it (exception log, card uptime records, boot history) are not glued to the last kernel record and give reset reasons, exceptions and boot count | pass |
 | O | free-text `%USER/DAEMON/CRON-n-SYSTEM_MSG: … - process` lines are labelled by process, not forced onto a catalog code; an unknown code whose closest text is from another facility is shown under its own code and flagged | pass |
 | P | security advisories are looked up by the stated NX-OS version and listed Critical first; a version that was not fetched says so | pass |
+| Q | STP dispute storm (hundreds of `DISPUTE_DETECTED/CLEARED` lines) → one theme per port: counts, VLANs, days, VLANs still open | pass |
+| R | a Cisco IOS / IOS-XE (Catalyst) log is recognised and not matched to the NX-OS catalog; its own codes, IOS timestamps, storm / LACP bundling / NTP / Smart Licensing themes | pass |
+| S | `show cdp neighbors` + `show port-channel summary` pasted with the log → per-port themes name the members and the neighbour behind them | pass |
+| T | a port-channel that lost all members is a theme (how long, which members, why); an outage after a config change is not | pass |
 
 Related bugs (`src/evaluate_bugs.py`), same gate:
 
@@ -72,8 +76,9 @@ Related bugs (`src/evaluate_bugs.py`), same gate:
 | G4 | platform filter: other platforms hidden, the right Nexus 9300 families shown | all correct |
 | G5 | a WATCHDOG HIT panic on 9.3(9) finds CSCwd53591 (silent reload due to watchdog timeout, fixed in 9.3(13)) | pass |
 
-Tests H–L each come from a real fragment from work that the earlier tests did not catch
-(memory-error cases: mcelog thresholds, OBFL panic records, a boot console log). Every fix is pinned by
+Tests H–T each come from a real fragment from work that the earlier tests did not catch
+(memory-error cases, OBFL panic records, a boot console log, an STP dispute storm, a Catalyst log,
+a port-channel outage between two Nexus switches and a Catalyst). Every fix is pinned by
 a gate test with the device name replaced.
 
 ## Who did what
@@ -212,6 +217,8 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 | c-6f435d4e55 | SYSTEM_MSG lines by process; unknown codes keep their own name (other-facility candidates only in the details); 'temp' theme no longer matches 'temporarily' / 'attempting' | + O |
 | c-6b02a4e1e9 | advice for kernel panics and reset reasons from Cisco TAC note 221551 (watchdog, parity/PCIe, process crash, power, CLI reload); bugs are also looked up by the panic reason | + G5 |
 | c-99f51d41d1 | Cisco security advisories (PSIRT openVuln API) for the stated version on Nexus 9000; optional `psirt.json` in the private bucket | + P |
+| c-594aca9b38 | STP dispute storm per port; Cisco IOS / IOS-XE logs recognised (not looked up in the NX-OS catalog, no NX-OS bugs or advisories); storm control, LACP bundling and NTP themes | + Q, R |
+| c-5f3efa5a02 | Smart Licensing theme; page: tip inside the log box, visible box border, tighter spacing | R extended |
 
 ## Known gaps
 
@@ -225,6 +232,9 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
   device's local time.
 - A wrapped continuation that happens to start with a date or `%CODE` is taken as a new record.
 - The summary is rule-based: it groups and labels, it does not reason about causes (an LLM step could).
+- IOS / IOS-XE logs are only recognised and grouped: their message texts, bugs and advisories are not looked up.
+- Neighbours are known only when `show cdp neighbors` / `show port-channel summary` are pasted with the log;
+  correlating logs of several switches is still manual.
 
 ## Lessons learned
 

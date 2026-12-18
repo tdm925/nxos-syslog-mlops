@@ -586,9 +586,14 @@ def annotate_neighbors(summary, ctx):
             t["theme"] = f"{t['theme']} \u2014 {ctx[port_key(m.group(2))]}"
             used.append(port_key(m.group(2)))
         elif t.get('pattern'):
+            shown = set()       # members already named inside a port-channel's note are not repeated
+
             def rep(mm):
                 k = port_key(mm.group(1))
-                if k in ctx and k not in used:
+                if k in ctx and k not in shown:
+                    shown.add(k)
+                    if k.startswith('po'):
+                        shown.update(port_key(e) for e in ctx[k].split(' \u2192 ')[0].split(', '))
                     used.append(k)
                     return f'{mm.group(1)} ({ctx[k]})'
                 return mm.group(1)
@@ -597,6 +602,50 @@ def annotate_neighbors(summary, ctx):
         summary.setdefault('notes', []).append(
             "Neighbours are taken from 'show cdp neighbors' and 'show port-channel summary' in the pasted text.")
     return summary
+
+
+PC_ALLDOWN_RE = re.compile(r'Interface (port-channel\d+) is down \(No operational members\)')
+PC_UP_RE = re.compile(r'Interface (port-channel\d+) is up\b')
+PC_MEMBER_DOWN_RE = re.compile(r'(port-channel\d+): (Ethernet\d+/\d+(?:/\d+)?) is down')
+IF_DOWN_REASON_RE = re.compile(r'Interface (\S+?) is down ?\(([^)]+)\)')
+
+
+def pc_outages(records):
+    """Port-channels that lost all members: [{port, start, end, seconds, members, config}] (config: after a config change)."""
+    member_of, reason, open_, out = {}, {}, {}, []
+    for r in records:
+        ts, _ = record_meta(r)
+        m = PC_MEMBER_DOWN_RE.search(r)
+        if m:
+            member_of[m.group(2)] = m.group(1)
+            open_.setdefault('_pending', {}).setdefault(m.group(1), []).append(m.group(2))
+        m = IF_DOWN_REASON_RE.search(r)
+        if m:
+            reason[m.group(1)] = m.group(2)
+            if m.group(2) == 'Config change':
+                po = m.group(1) if m.group(1).startswith('port-channel') else member_of.get(m.group(1))
+                if po:
+                    open_.setdefault('_cfg', set()).add(po)
+        m = PC_ALLDOWN_RE.search(r)
+        if m and ts and m.group(1) not in open_:
+            po = m.group(1)
+            open_[po] = {'port': po, 'start': ts, 'members': open_.get('_pending', {}).pop(po, [])}
+        m = PC_UP_RE.search(r)
+        if m and m.group(1) in open_ and ts:
+            o = open_.pop(m.group(1))
+            cfg = m.group(1) in open_.get('_cfg', set())
+            open_.get('_cfg', set()).discard(m.group(1))
+            out.append({'port': o['port'], 'start': _fmt(o['start']), 'end': ts.strftime('%H:%M:%S'),
+                        'seconds': int((ts - o['start']).total_seconds()), 'config': cfg,
+                        'members': [f"{e} ({reason.get(e, 'down')})" for e in dict.fromkeys(o['members'])]})
+        elif m:
+            open_.get('_pending', {}).pop(m.group(1), None)
+    for po, o in open_.items():
+        if not po.startswith('_'):
+            out.append({'port': po, 'start': _fmt(o['start']), 'end': None, 'seconds': None,
+                        'config': po in open_.get('_cfg', set()),
+                        'members': [f"{e} ({reason.get(e, 'down')})" for e in dict.fromkeys(o['members'])]})
+    return out
 
 
 OK_CODE_RE = re.compile(r'-[0-7]-[A-Z0-9_]*(OK|SUCCESS|ONLINE)\b|STATUS_OK')
@@ -710,6 +759,20 @@ def summarize(records, matches):
                                for p, f in sorted(ports.items()))
             themes.append({'theme': name, 'events': sum(f['count'] for f in ports.values()),
                            'codes': [], 'worst_severity': 3, 'advice': detail + '. ' + advice, 'pattern': True})
+    outages = [o for o in pc_outages(records) if not o['config']]
+    if outages:
+        ports = list(dict.fromkeys(o['port'] for o in outages))
+        detail = '; '.join(
+            f"{o['port']}: {o['start']} \u2013 {o['end'] or 'still down at the end of the log'}"
+            + (f" ({o['seconds']} s)" if o['seconds'] is not None else '')
+            + (', members down: ' + ', '.join(o['members']) if o['members'] else '') for o in outages)
+        themes.append({
+            'theme': (f'Port-channel down on {ports[0]}' if len(ports) == 1 else f'Port-channels down ({len(ports)})'),
+            'events': len(outages), 'codes': [], 'worst_severity': 3, 'pattern': True,
+            'advice': (detail + '. All members went down at once, so traffic through the port-channel stopped. '
+                       "Look at the neighbour's log for the same minute, then 'show port-channel summary', "
+                       "'show lacp counters' and the member interfaces; a member suspended right after it came back "
+                       'usually means it was not yet receiving LACP from the far end.')})
     for port, d in sorted(stp_disputes(records).items()):
         state = (f"{len(d['open'])} VLAN(s) still in dispute at the end of the log ({', '.join(map(str, d['open'][:10]))})"
                  if d['open'] else 'all disputes resolved by the end of the log')
