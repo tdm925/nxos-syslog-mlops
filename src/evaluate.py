@@ -222,6 +222,7 @@ N_ok = (N_f.get('panic', {}).get('reason') == 'WATCHDOG HIT' and N_f['panic'].ge
         and N_f.get('resets', {}).get('known') == [('Reset Requested by CLI command reload (9)', 1)]
         and [e['code'] for e in N_f.get('exceptions', [])] == ['PS_CAPACITY_CHANGE']
         and N_f.get('boots', {}).get('versions') == ['9.3(2)', '9.3(9)']
+        and N_f.get('boots', {}).get('last_version') == '9.3(9)'
         and N_f.get('uptime_summary', {}).get('resets') == 1
         and any('do not match' in n for n in obfl_notes(N_f))
         and not any('Card Uptime' in r or 'Errorcode' in r for r in N_recs))
@@ -323,6 +324,53 @@ T_ok = (len(_t_out) == 2 and _t_out[0]['config'] and not _t_out[1]['config']
         and _t_out[1]['port'] == 'port-channel10' and _t_out[1]['seconds'] == 4
         and _t_out[1]['members'] == ['Ethernet1/47 (Initializing)', 'Ethernet1/2 (Initializing)'])
 
+# U: advisories sorted by the configuration (anonymized feature lines from real leaf/border-gateway configs)
+from advisories import upgrade_report
+_u_psirt = {'fetched': 'test', 'versions': {
+    '9.3(9)': [{'id': i, 'sir': sir, 'first_fixed': ff} for i, sir, ff in [
+        ('cisco-sa-napi-rce-r2shwu2j', 'Critical', ['10.3(10)']),
+        ('cisco-sa-nxos-cdp-dos-ce-wWvPucC9', 'High', ['9.3(10)']),
+        ('cisco-sa-nxos-bshacepe-bApeHSx7', 'Medium', ['9.3(14)']),
+        ('cisco-sa-nxos-dhcp6-relay-dos-znEAA6xn', 'High', ['9.3(10)']),
+        ('cisco-sa-nxos-nscpdos-SnderkC7', 'Medium', ['10.3(9)']),
+        ('cisco-sa-nxos-mppe-dhKZAFgb', 'Medium', ['10.3(10)']),
+        ('cisco-sa-nxos-ebgp-dos-L3QCwVJ', 'High', ['9.3(13)']),
+        ('cisco-sa-future-unknown', 'Low', [])]],
+    '9.3(16)': [{'id': 'cisco-sa-napi-rce-r2shwu2j'}, {'id': 'cisco-sa-nxos-nscpdos-SnderkC7'},
+                {'id': 'cisco-sa-nxos-mppe-dhKZAFgb'}]}}
+_u_cfg = """version 9.3(9) Bios:version 05.45
+hostname LEAF-TEST-01
+feature bash-shell
+feature tacacs+
+nv overlay evpn
+feature bgp
+feature dhcp
+feature lldp
+no password strength-check
+no ipv6 dhcp relay
+vlan 2824
+  name vrf-l3fwd-2824
+  vn-segment 3328204
+vlan 2825
+  vn-segment 332825
+vrf context TEST-A
+  vni 332824
+vrf context TEST-B
+  vni 332825
+line vty
+"""
+_u = upgrade_report(_u_psirt, '', '9.3(16)', _u_cfg)
+_u_st = {i['id'].split('-')[3] if i['id'].startswith('cisco-sa-nxos') else i['id']: i['status'] for i in _u['items']}
+_u_none = upgrade_report(_u_psirt, '9.3(9)', '', '2026 Dec 12 09:41:07 LEAF01 %ETHPORT-5-IF_UP: Interface Ethernet1/1 is up')
+U_ok = (_u['version'] == '9.3(9)' and _u['config_seen']
+        and _u_st == {'cisco-sa-napi-rce-r2shwu2j': 'not_applicable', 'cdp': 'applies', 'bshacepe': 'applies',
+                      'dhcp6': 'not_applicable', 'nscpdos': 'upgrade_only', 'mppe': 'check', 'ebgp': 'not_applicable',
+                      'cisco-sa-future-unknown': 'check'}
+        and _u['remaining_after_target'] == ['cisco-sa-nxos-nscpdos-SnderkC7', 'cisco-sa-nxos-mppe-dhKZAFgb']
+        and len(_u['hygiene']) == 3 and 'VLAN 2824' in _u['hygiene'][2] and 'TEST-B' not in ' '.join(_u['hygiene'])
+        and not _u_none['config_seen']
+        and {i['status'] for i in _u_none['items'] if 'cdp' in i['id'] or 'bshacepe' in i['id']} == {'check'})
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -346,6 +394,7 @@ report = {
     'R_ios_log_recognised': bool(R_ok),
     'S_neighbors_from_cdp': bool(S_ok),
     'T_port_channel_outage': bool(T_ok),
+    'U_advisories_by_config': bool(U_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

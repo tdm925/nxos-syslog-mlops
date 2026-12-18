@@ -1,7 +1,7 @@
 """Evaluate the matcher and, if it passes the gate, build build/model.tar.gz.
 
 Layout expected by the SageMaker scikit-learn container:
-    catalog.json, bugs.json, psirt.json (optional), model_meta.json, code/inference.py, code/matcher.py, code/summarize.py, code/bugs.py
+    catalog.json, bugs.json, psirt.json (optional), model_meta.json, code/inference.py, code/matcher.py, code/summarize.py, code/bugs.py, code/advisories.py
 
 Usage (from repo root):  python scripts/package_model.py [--version v1] [--min-top1 0.80]
 """
@@ -45,7 +45,7 @@ psirt = ROOT / 'data/psirt.json'          # optional: Cisco security advisories,
 psirt_sha256 = hashlib.sha256(psirt.read_bytes()).hexdigest() if psirt.exists() else 'none'
 rows = json.loads(dataset.read_text(encoding='utf-8'))
 
-MODEL_INPUTS = ['src/matcher.py', 'src/summarize.py', 'src/bugs.py', 'inference/inference.py']
+MODEL_INPUTS = ['src/matcher.py', 'src/summarize.py', 'src/bugs.py', 'src/advisories.py', 'inference/inference.py']
 if args.version == 'auto':
     h = hashlib.sha256(data_sha256.encode())
     h.update(bugs_sha256.encode())
@@ -74,7 +74,8 @@ if (report['A_exact_code_top1'] < 0.99 or report['B_no_code_top1'] < args.min_to
             or not report.get('Q_stp_dispute_storm', False)
             or not report.get('R_ios_log_recognised', False)
             or not report.get('S_neighbors_from_cdp', False)
-            or not report.get('T_port_channel_outage', False)):
+            or not report.get('T_port_channel_outage', False)
+            or not report.get('U_advisories_by_config', False)):
     sys.exit(f'Evaluation gate FAILED: {report}')
 subprocess.run([sys.executable, 'src/evaluate_bugs.py'], cwd=ROOT, check=True)
 bug_report = json.loads((ROOT / 'data/eval_bugs.json').read_text())
@@ -93,6 +94,7 @@ shutil.copy(ROOT / 'inference/inference.py', build / 'model/code')
 shutil.copy(ROOT / 'src/matcher.py', build / 'model/code')
 shutil.copy(ROOT / 'src/summarize.py', build / 'model/code')
 shutil.copy(ROOT / 'src/bugs.py', build / 'model/code')
+shutil.copy(ROOT / 'src/advisories.py', build / 'model/code')
 shutil.copy(bugs_kb, build / 'model/bugs.json')
 if psirt.exists():
     shutil.copy(psirt, build / 'model/psirt.json')

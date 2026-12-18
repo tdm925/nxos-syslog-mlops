@@ -9,6 +9,8 @@ Request (application/json):
     optional "version": "9.3(16)" and "model": "N9K-C93180YC-FX" - add possibly related Cisco bugs
     (the version can also be found in the text, e.g. "NXOS: version 9.3(16)" from show version)
     {"lines": ["<syslog line or free text>", ...], "k": 3}   - one match per line (v1 behaviour)
+    {"mode": "upgrade", "version": "9.3(9)", "target": "9.3(16)", "text": "<show running-config>"}
+        - security advisories for the version, sorted by the configuration (src/advisories.py)
 Response (application/json): {"model_version": "...", "results": [<match>, ...], "summary": {...}}
 """
 import json
@@ -21,6 +23,7 @@ from matcher import Matcher  # noqa: E402
 from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, classify_ios, detect_platform, adjust_unknown_code, obfl_facts, obfl_notes, psirt_summary, neighbor_context, annotate_neighbors  # noqa: E402
 from matcher import split_line, normalize  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
+from advisories import upgrade_report, vkey  # noqa: E402
 
 PANIC_RE = re.compile(r'(Panic#\d+)[^\n]*|STACK TRACE GENERATED AT ([^\n]+)', re.I)
 VERSION_RE = re.compile(r'^\d+\.\d+\(\d+[a-z]?\)$')
@@ -46,9 +49,23 @@ def input_fn(body, content_type):
     if content_type != 'application/json':
         raise ValueError(f'Unsupported content type: {content_type}')
     data = json.loads(body)
+    if data.get('mode') == 'upgrade':      # configuration text is read in memory only, never stored or logged
+        version, target, model = (str(data.get(k) or '').strip() for k in ('version', 'target', 'model'))
+        return {'mode': 'upgrade', 'text': str(data.get('text') or '')[:2_000_000],
+                'version': version if VERSION_RE.match(version) else '',
+                'target': target if VERSION_RE.match(target) else '',
+                'model': model.upper() if MODEL_RE.match(model.upper()) else ''}
+    raw = data.get('text') or ''
+    facts = obfl_facts(raw) if re.search(r'OBFL|Panic#|Card Uptime Record|Boot History Record', raw) else {}
+    # version seen in the paste: 'show version' / image name, else the last boot in the OBFL boot history
+    log_version = version_from_text(raw) or (facts.get('boots') or {}).get('last_version', '')
     version = str(data.get('version') or '').strip()
+    version_note = ''
     if not VERSION_RE.match(version):
-        version = version_from_text(data.get('text') or '')
+        version = log_version
+    elif log_version and log_version != version:
+        version_note = (f'The pasted text shows NX-OS {log_version}, but bugs and advisories are listed for the '
+                        f'selected {version}. Choose "from the text" to use the version in the log.')
     model = str(data.get('model') or '').strip().upper()
     model = model if MODEL_RE.match(model) else ''
     if not model:                       # e.g. "On N9K-C93240YC-FX2 (LEAF-01) we see ..." in the pasted text
@@ -61,15 +78,13 @@ def input_fn(body, content_type):
         lines = [l for l in lines if isinstance(l, str) and l.strip()][:200]
     if not lines:
         raise ValueError('Provide "text": "..." or "lines": [..]')
-    raw = data.get('text') or ''
     panic = {k: v for k, v in (('id', re.search(r'Panic#\d+', raw)), ('at', re.search(r'STACK TRACE GENERATED AT\s+([^\n]+)', raw)))
              if v}
     panic = {k: (v.group(1) if k == 'at' else v.group(0)).strip() for k, v in panic.items()}
     if panic:
         panic['parts'] = sorted({int(x) for x in re.findall(r'Panic#\d+\s+Part(\d+)', raw, re.I)})
-    facts = obfl_facts(raw) if re.search(r'OBFL|Panic#|Card Uptime Record|Boot History Record', raw) else {}
     return {'lines': lines, 'k': int(data.get('k', 3)), 'version': version, 'model': model, 'panic': panic,
-            'facts': facts, 'neighbors': neighbor_context(raw)}
+            'facts': facts, 'neighbors': neighbor_context(raw), 'version_note': version_note}
 
 
 MAX_RECORDS = 200   # different messages matched against the catalog per request (repeats are matched once)
@@ -82,6 +97,10 @@ def message_key(line):
 
 
 def predict_fn(req, model):
+    if req.get('mode') == 'upgrade':
+        rep = upgrade_report(model.get('psirt'), req['version'], req['target'], req['text'], req['model'])
+        rep['targets'] = sorted((model.get('psirt') or {}).get('versions') or {}, key=lambda v: vkey(v) or (0,))
+        return {'model_version': model['meta'].get('version', 'dev'), 'upgrade': rep}
     out, lines, cache, skipped = [], [], {}, 0
     platform = detect_platform(req['lines'])
     for line in req['lines']:
@@ -148,6 +167,8 @@ def predict_fn(req, model):
             'advisories are not looked up, because this tool covers NX-OS only.'))
         return {'model_version': model['meta'].get('version', 'dev'), 'results': out, 'summary': summary,
                 'device': {'version': None, 'model': None}}
+    if req.get('version_note'):
+        summary.setdefault('notes', []).insert(0, req['version_note'])
     if model['bugs'] is not None and req['version']:
         summary['bugs'] = related_bugs(model['bugs'], out, req['version'], req['model'])
         panic = (req.get('facts') or {}).get('panic')

@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NX-OS upgrade &amp; security</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1d2430; --muted: #687385; --line: #dde2ea;
+    --accent: #1f5fbf; --warn-bg: #fff6e0; --warn: #8a5a00; --err-bg: #fdecec; --err: #a32020;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 18px 20px 64px; }
+  header { display: flex; align-items: center; gap: 14px; margin: 0 0 16px; padding: 12px 16px;
+           background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--accent);
+           border-radius: 10px; box-shadow: 0 1px 3px rgba(16, 24, 40, .06); }
+  header h1 { color: var(--accent); }
+  header svg { flex: none; }
+  h1 { font-size: 22px; margin: 0; }
+  .tag { color: var(--muted); font-size: 13px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  label { display: block; font-weight: 600; margin: 10px 0 5px; }
+  input[type=password], textarea {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); font: 14px/1.45 var(--mono); color: var(--text); }
+  textarea { display: block; min-height: 170px; resize: vertical; border: 1.5px solid #8a96a6; background: #fbfcfe;
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.06); }
+  textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,0,0,.06), inset 0 1px 3px rgba(0,0,0,.06); }
+  label.plain { font-weight: 400; }
+  ::placeholder { font-size: 12px; font-style: italic; color: #9aa3ad; opacity: 1; }
+  .row.keyrow { margin-top: 10px; flex-wrap: nowrap; }
+  @media (max-width: 560px) { .row.keyrow { flex-wrap: wrap; } }
+  .keyrow > label[for=key] { display: inline; margin: 0; white-space: nowrap; }
+  .keyrow #key { flex: 1 1 auto; width: auto; min-width: 160px; max-width: 420px; }
+  .keyrow .remember { white-space: nowrap; }
+  .device { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; }
+  .device label { margin-top: 0; }
+  .device > div { flex: 1 1 240px; }
+  .device .other { margin-top: 6px; }
+  .device select, .device input { width: 100%; box-sizing: border-box; font: 14px/1.4 var(--mono); padding: 8px; border: 1px solid #c9d2de; border-radius: 6px; }
+  .bugs li { margin: 6px 0; }
+  .bst { font-size: 12px; padding: 1px 6px; border-radius: 4px; margin-left: 6px; white-space: nowrap; }
+  .bst.fixlater { background: #fde8e6; color: #9b1c12; } .bst.open { background: #fff4d6; color: #7a5a00; }
+  .bst.term, .bst.known { background: #eef1f5; color: #3d4a5c; } .bst.yours { background: #e5f0ff; color: #1f5fbf; }
+  .row { display: flex; gap: 12px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  .hint { color: var(--muted); font-size: 13px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+           padding: 10px 20px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  .remember { font-weight: 400; display: inline-flex; gap: 6px; align-items: center; margin: 0; }
+  #status { margin-top: 18px; padding: 10px 14px; border-radius: 8px; display: none; }
+  #status.err { display: block; background: var(--err-bg); color: var(--err); }
+  #status.info { display: block; background: #eaf1fb; color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 16px 18px; margin-top: 14px; }
+  .input { font: 13px/1.4 var(--mono); color: var(--muted); word-break: break-all; margin-bottom: 10px; }
+  .head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .code { font: 600 14px var(--mono); }
+  .sev { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; color: #fff; }
+  .sev0, .sev1, .sev2 { background: #b42318; }
+  .sev3 { background: #d0610f; }
+  .sev4 { background: #b58100; }
+  .sev5, .sev6, .sev7 { background: #5b6b80; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .review { background: var(--warn-bg); color: var(--warn); font-size: 12px; font-weight: 700;
+            padding: 2px 8px; border-radius: 99px; }
+  dl { margin: 10px 0 0; display: grid; grid-template-columns: 64px 1fr; gap: 4px 12px; }
+  dt { color: var(--muted); font-weight: 600; }
+  dd { margin: 0; }
+  details { margin-top: 10px; font-size: 13px; }
+  details li { margin: 4px 0; }
+  .summary { border-left: 4px solid var(--accent); }
+  .summary h2 { font-size: 18px; margin: 0 0 4px; }
+  .theme { margin-top: 12px; display: grid; grid-template-columns: 40px 1fr; gap: 0 12px; align-items: start; }
+  .theme .ic { width: 40px; height: 40px; border-radius: 10px; background: #eaf1fb; display: grid; place-items: center; }
+  .theme b { display: block; }
+  .acts { margin-top: 12px; }
+  .tl { margin-top: 14px; }
+  .tl svg { width: 100%; height: auto; display: block; }
+  .tl .lbl { font: 11px system-ui, sans-serif; fill: #687385; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .note { background: var(--warn-bg); color: var(--warn); padding: 8px 12px; border-radius: 8px; margin-top: 12px; font-size: 13px; }
+  .cur { font-size: 11px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 99px; padding: 0 6px; }
+  details.lines > summary { cursor: pointer; font-weight: 600; margin-top: 18px; }
+  footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
+  footer a { color: var(--accent); }
+  .bst.sir.crit { background: #7f1d1d; color: #fff; } .bst.sir.high { background: #c2410c; color: #fff; }
+  .bst.sir.med { background: #a16207; color: #fff; } .bst.sir.low { background: #475569; color: #fff; }
+  .grp { margin-top: 16px; }
+  .grp > b { display: block; font-size: 15px; margin-bottom: 2px; }
+  .adv { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .adv:last-child { border-bottom: 0; }
+  .adv a { color: var(--text); font-weight: 600; text-decoration: none; }
+  .adv a:hover { text-decoration: underline; }
+  .adv .why { color: var(--muted); font-size: 13px; }
+  .adv .mit { font-size: 13px; margin-top: 2px; }
+  .tgt { font-size: 12px; padding: 1px 6px; border-radius: 4px; margin-left: 6px; white-space: nowrap; }
+  .tgt.yes { background: #e3f4e8; color: #166534; } .tgt.no { background: #fde8e6; color: #9b1c12; }
+  .tgt.unk { background: #eef1f5; color: #3d4a5c; }
+  .big { font-size: 15px; margin: 6px 0 0; }
+  .hyg li { margin: 6px 0; }
+  .nav { margin-left: auto; font-size: 13px; white-space: nowrap; }
+  .nav a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
+      <rect x="2" y="8" width="44" height="20" rx="5" fill="#1f5fbf"/>
+      <g fill="#fff"><rect x="8" y="14" width="5" height="4" rx="1"/><rect x="15" y="14" width="5" height="4" rx="1"/>
+        <rect x="22" y="14" width="5" height="4" rx="1"/><rect x="29" y="14" width="5" height="4" rx="1"/></g>
+      <circle cx="39" cy="16" r="2" fill="#7ee0a1"/><circle cx="39" cy="22" r="2" fill="#ffb454"/>
+      <rect x="8" y="21" width="26" height="2" rx="1" fill="#9dbbe8"/>
+      <rect x="2" y="32" width="44" height="12" rx="4" fill="#e3e9f3"/>
+      <rect x="6" y="36" width="8" height="4" rx="1" fill="#1f5fbf"/><rect x="16" y="36" width="24" height="4" rx="1" fill="#9aa7b8"/>
+    </svg>
+    <div><h1>Upgrade &amp; security</h1><div class="tag">Nexus 9000 · which Cisco security advisories apply to this switch · what an upgrade closes</div></div>
+    <div class="nav"><a href="./">← Log explainer</a></div>
+  </header>
+  <div class="row keyrow">
+    <label for="key">API key</label>
+    <input id="key" type="password" autocomplete="off" placeholder="your personal key">
+    <label class="remember"><input id="remember" type="checkbox"> Remember the key in this browser</label>
+  </div>
+
+  <label for="cfg" class="plain">Paste show running-config or show feature (optional: without it, advisories that depend on a feature are marked "check")</label>
+  <textarea id="cfg" spellcheck="false"
+    placeholder="Only 'feature' lines and a few global commands are read (cdp, ipv6, dhcp relay, bash shell, line vty, vlan vn-segment, vrf vni). Nothing is stored. You can remove passwords, keys, addresses and the banner before pasting."></textarea>
+
+  <div class="row device">
+    <div><label for="ver">Current NX-OS version</label>
+      <select id="ver">
+        <option value="">from the configuration ('version' line)</option>
+        <option selected>9.3(9)</option><option>9.3(16)</option><option>10.2(5)</option><option>10.2(7)</option><option>10.6(4)</option>
+        <option value="other">other…</option>
+      </select>
+      <input id="ver-other" class="other" autocomplete="off" placeholder="e.g. 9.3(12)" hidden></div>
+    <div><label for="target">Target version</label>
+      <select id="target">
+        <option value="">none (current version only)</option>
+        <option selected>9.3(16)</option><option>10.6(1)</option><option>10.6(2)</option><option>10.6(3)</option><option>10.6(4)</option>
+        <option value="other">other…</option>
+      </select>
+      <input id="target-other" class="other" autocomplete="off" placeholder="e.g. 10.6(5)" hidden></div>
+    <div><label for="model">Switch model (optional)</label>
+      <select id="model">
+        <option value="">not specified</option>
+        <option>N9K-C93180YC-EX</option><option>N9K-C93180YC-FX</option><option>N9K-C93180YC-FX3</option>
+        <option>N9K-C93240YC-FX2</option><option>N9K-C93360YC-FX2</option><option>N9K-C9336C-FX2</option>
+        <option>N9K-C9348GC-FXP</option><option>N9K-C9348GC-FX3</option>
+        <option value="other">other…</option>
+      </select>
+      <input id="model-other" class="other" autocomplete="off" placeholder="e.g. N9K-C92348GC-X" hidden></div>
+  </div>
+
+  <div class="row"><button id="go">Check</button></div>
+
+  <div id="status"></div>
+  <div id="results"></div>
+
+  <footer>Advisories: Cisco PSIRT openVuln API (Cisco Software Checker), Nexus 9000, refreshed weekly.
+    Whether an advisory applies is decided by rules written for this tool from the "Vulnerable Products"
+    section of each advisory; read the advisory before acting.<br>
+    The pasted configuration is read in memory for this request only. It is not stored or logged.<br>
+    How it works: <a href="https://github.com/tdm925/nxos-syslog-mlops" target="_blank" rel="noopener">github.com/tdm925/nxos-syslog-mlops</a></footer>
+</main>
+
+<script>
+(function () {
+  var KEY_STORE = 'nxos-syslog-api-key';     // shared with the log explainer page (same origin)
+  // This page is GET /v1/upgrade; the API is POST /v1/match on the same stage
+  var API_URL = window.API_URL || (location.origin + location.pathname.replace(/\/upgrade\/?$/, '/') + 'match');
+  var $ = function (id) { return document.getElementById(id); };
+  var keyEl = $('key'), rememberEl = $('remember'), cfgEl = $('cfg'),
+      goEl = $('go'), statusEl = $('status'), resultsEl = $('results');
+
+  function store(fn) { try { return fn(window.localStorage); } catch (e) { return null; } }
+  var saved = store(function (s) { return s.getItem(KEY_STORE); });
+  if (saved) { keyEl.value = saved; rememberEl.checked = true; }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function setStatus(kind, text) { statusEl.className = kind || ''; statusEl.textContent = text || ''; }
+  function errorText(status) {
+    if (status === 403) return 'The API key is missing or not valid.';
+    if (status === 429) return 'Too many requests or the daily quota is used up. Try again later.';
+    if (status === 504 || status === 502 || status === 503)
+      return 'The model is starting up (cold start). Wait a few seconds and press Check again.';
+    return 'Unexpected error (HTTP ' + status + ').';
+  }
+  function pick(id) {
+    var sel = $(id);
+    return (sel.value === 'other' ? $(id + '-other').value : sel.value).trim();
+  }
+  ['ver', 'target', 'model'].forEach(function (id) {
+    $(id).addEventListener('change', function (e) {
+      var other = $(id + '-other');
+      other.hidden = e.target.value !== 'other';
+      if (!other.hidden) other.focus();
+    });
+  });
+
+  var SIR_CLASS = { Critical: 'crit', High: 'high', Medium: 'med', Low: 'low' };
+  function sirBadge(x) { return '<span class="bst sir ' + (SIR_CLASS[x] || 'known') + '">' + esc(x || '?') + '</span>'; }
+  var GROUPS = [
+    ['applies', 'Applies: the feature it needs is configured'],
+    ['upgrade_only', 'Applies whatever the configuration: only an upgrade fixes it'],
+    ['check', 'Check: depends on something the configuration does not show'],
+    ['not_applicable', 'Does not apply to this configuration or platform']
+  ];
+
+  function advRow(a, target) {
+    var t = '';
+    if (target && a.status !== 'not_applicable') {
+      t = a.closed_by_target === true ? '<span class="tgt yes">fixed in ' + esc(target) + '</span>'
+        : a.closed_by_target === false ? '<span class="tgt no">still open in ' + esc(target) + '</span>'
+        : '<span class="tgt unk">' + esc(target) + ': unknown</span>';
+    }
+    var ff = (a.first_fixed || []).length ? ' · first fixed: ' + esc(a.first_fixed.join(', ')) : '';
+    return '<div class="adv">' + sirBadge(a.sir) + ' <a href="' + esc(a.url || '#') + '" target="_blank" rel="noopener">' +
+      esc(a.title || a.id) + '</a>' + t +
+      '<div class="why">' + esc(a.reason) + (a.cvss ? ' · CVSS ' + esc(a.cvss) : '') + ff + '</div>' +
+      (a.mitigation ? '<div class="mit">' + esc(a.mitigation) + '</div>' : '') + '</div>';
+  }
+
+  function render(u, modelVersion) {
+    if (!u.available) {
+      resultsEl.innerHTML = '<div class="card summary"><h2>' + esc(u.version || 'No version') + '</h2>' +
+        '<div class="note">' + esc(u.note || '') + '</div>' + renderHygiene(u.hygiene) + '</div>';
+      return;
+    }
+    var c = u.counts || {}, rel = u.relevant || 0;
+    var head = esc(u.version) + ': ' + esc(u.total) + ' advisories, ' + esc(rel) +
+      (u.config_seen ? ' relevant to this configuration' : ' not excluded (no configuration pasted)');
+    var parts = [];
+    if (c.applies) parts.push(c.applies + ' by configuration');
+    if (c.upgrade_only) parts.push(c.upgrade_only + ' whatever the configuration');
+    if (c.check) parts.push(c.check + ' to check');
+    var crit = (u.items || []).filter(function (a) { return a.status !== 'not_applicable' && a.sir === 'Critical'; }).length;
+    var tline = '';
+    if (u.target) {
+      var left = (u.remaining_after_target || []).length, unk = (u.unknown_after_target || []).length;
+      tline = '<p class="big">Upgrade to <b>' + esc(u.target) + '</b> closes <b>' + (rel - left - unk) + ' of ' + rel + '</b>' +
+        (left ? '; ' + left + ' stay open' : '') + (unk ? '; ' + unk + ' unknown (no data for the target)' : '') + '.</p>';
+    }
+    var groups = GROUPS.map(function (g) {
+      var items = (u.items || []).filter(function (a) { return a.status === g[0]; });
+      if (!items.length) return '';
+      var body = items.map(function (a) { return advRow(a, u.target); }).join('');
+      return g[0] === 'not_applicable'
+        ? '<details class="grp"><summary><b>' + esc(g[1]) + ' (' + items.length + ')</b></summary>' + body + '</details>'
+        : '<div class="grp"><b>' + esc(g[1]) + ' (' + items.length + ')</b>' + body + '</div>';
+    }).join('');
+    var notes = (u.notes || []).map(function (n) { return '<div class="note">' + esc(n) + '</div>'; }).join('');
+    resultsEl.innerHTML = '<div class="card summary"><h2>' + head + '</h2>' +
+      '<div class="meta">' + esc(parts.join(' · ')) + (crit ? '' : ' · no Critical advisory applies') +
+      ' · advisories fetched ' + esc(u.fetched) + ' · model ' + esc(modelVersion) + '</div>' +
+      tline + notes + groups + '<p class="hint">' + esc(u.note) + '</p></div>' + renderHygiene(u.hygiene);
+  }
+
+  function renderHygiene(h) {
+    if (!h || !h.length) return '';
+    return '<div class="card"><h2 style="font-size:18px;margin:0">Configuration findings</h2>' +
+      '<div class="meta">Not advisories: basic hardening and consistency checks on the pasted configuration.</div>' +
+      '<ul class="hyg">' + h.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
+  }
+
+  goEl.addEventListener('click', function () {
+    var key = keyEl.value.trim();
+    if (!key) { setStatus('err', 'Enter your API key.'); return; }
+    if (!pick('ver') && !/^version\s+\d/m.test(cfgEl.value)) {
+      setStatus('err', "Choose the current version or paste a configuration with its 'version' line."); return;
+    }
+    store(function (s) { rememberEl.checked ? s.setItem(KEY_STORE, key) : s.removeItem(KEY_STORE); });
+    goEl.disabled = true; resultsEl.innerHTML = '';
+    setStatus('info', 'Checking… the first request after a pause can take up to 20 seconds.');
+    var body = JSON.stringify({ mode: 'upgrade', text: cfgEl.value, version: pick('ver'),
+                                target: pick('target'), model: pick('model') });
+    function call() {
+      return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': key }, body: body });
+    }
+    var RETRY = [400, 424, 500, 502, 503, 504];
+    call().then(function (resp) {
+      if (resp.ok || RETRY.indexOf(resp.status) === -1) return resp;
+      setStatus('info', 'The model is waking up after a pause, trying again…');
+      return new Promise(function (r) { setTimeout(r, 3000); }).then(call);
+    }).then(function (resp) {
+      if (resp.ok) return resp.json();
+      return resp.text().then(function (t) {
+        var msg = '';
+        try { var j = JSON.parse(t); msg = j.message || j.Message || j.ErrorCode || ''; } catch (e) { msg = t; }
+        throw new Error(errorText(resp.status) + (msg ? ' Server says: ' + String(msg).slice(0, 300) : ''));
+      });
+    }).then(function (data) {
+      if (!data.upgrade) throw new Error('The model on the server is older than this page: wait for the deploy to finish.');
+      setStatus('', ''); render(data.upgrade, data.model_version);
+    }).catch(function (e) {
+      setStatus('err', e.message && e.message.indexOf('Failed to fetch') === -1 ? e.message
+        : 'Network error: the API could not be reached.');
+    }).finally(function () { goEl.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>

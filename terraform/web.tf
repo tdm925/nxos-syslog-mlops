@@ -24,6 +24,15 @@ resource "aws_s3_object" "index" {
   content_type = "text/html; charset=utf-8"
 }
 
+# Second page: GET /v1/upgrade -> upgrade.html (security advisories sorted by the pasted configuration)
+resource "aws_s3_object" "upgrade" {
+  bucket       = aws_s3_bucket.web.id
+  key          = "upgrade.html"
+  source       = "${path.module}/../web/upgrade.html"
+  etag         = filemd5("${path.module}/../web/upgrade.html")
+  content_type = "text/html; charset=utf-8"
+}
+
 resource "aws_iam_role_policy" "apigw_web" {
   name = "read-web-page"
   role = aws_iam_role.apigw.id
@@ -32,7 +41,7 @@ resource "aws_iam_role_policy" "apigw_web" {
     Statement = [{
       Effect   = "Allow"
       Action   = "s3:GetObject"
-      Resource = "${aws_s3_bucket.web.arn}/index.html"
+      Resource = ["${aws_s3_bucket.web.arn}/index.html", "${aws_s3_bucket.web.arn}/upgrade.html"]
     }]
   })
 }
@@ -76,6 +85,51 @@ resource "aws_api_gateway_integration_response" "page_get" {
   depends_on = [aws_api_gateway_integration.page_get]
 }
 
+# GET /upgrade: same pattern as the root page, on its own resource (path part "upgrade").
+resource "aws_api_gateway_resource" "upgrade" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  parent_id   = aws_api_gateway_rest_api.this.root_resource_id
+  path_part   = "upgrade"
+}
+
+resource "aws_api_gateway_method" "upgrade_get" {
+  rest_api_id   = aws_api_gateway_rest_api.this.id
+  resource_id   = aws_api_gateway_resource.upgrade.id
+  http_method   = "GET"
+  authorization = "NONE"
+}
+
+resource "aws_api_gateway_integration" "upgrade_get" {
+  rest_api_id             = aws_api_gateway_rest_api.this.id
+  resource_id             = aws_api_gateway_resource.upgrade.id
+  http_method             = aws_api_gateway_method.upgrade_get.http_method
+  type                    = "AWS"
+  integration_http_method = "GET"
+  uri                     = "arn:aws:apigateway:${var.region}:s3:path/${aws_s3_bucket.web.id}/${aws_s3_object.upgrade.key}"
+  credentials             = aws_iam_role.apigw.arn
+}
+
+resource "aws_api_gateway_method_response" "upgrade_get" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  resource_id = aws_api_gateway_resource.upgrade.id
+  http_method = aws_api_gateway_method.upgrade_get.http_method
+  status_code = "200"
+  response_parameters = {
+    "method.response.header.Content-Type" = true
+  }
+}
+
+resource "aws_api_gateway_integration_response" "upgrade_get" {
+  rest_api_id = aws_api_gateway_rest_api.this.id
+  resource_id = aws_api_gateway_resource.upgrade.id
+  http_method = aws_api_gateway_method.upgrade_get.http_method
+  status_code = aws_api_gateway_method_response.upgrade_get.status_code
+  response_parameters = {
+    "method.response.header.Content-Type" = "integration.response.header.Content-Type"
+  }
+  depends_on = [aws_api_gateway_integration.upgrade_get]
+}
+
 # Stage-wide safety net; per-user limits for POST /match stay in the usage plan.
 resource "aws_api_gateway_method_settings" "all" {
   rest_api_id = aws_api_gateway_rest_api.this.id
@@ -92,4 +146,8 @@ resource "aws_api_gateway_method_settings" "all" {
 
 output "web_url" {
   value = "${aws_api_gateway_stage.v1.invoke_url}/"
+}
+
+output "upgrade_url" {
+  value = "${aws_api_gateway_stage.v1.invoke_url}/upgrade"
 }

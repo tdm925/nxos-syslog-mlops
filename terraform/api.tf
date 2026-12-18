@@ -152,6 +152,9 @@ resource "aws_api_gateway_deployment" "this" {
       aws_api_gateway_integration_response.error.selection_pattern,
       aws_api_gateway_integration.page_get.uri,
       aws_api_gateway_integration_response.page_get.response_parameters,
+      aws_api_gateway_resource.upgrade.path_part,
+      aws_api_gateway_integration.upgrade_get.uri,
+      aws_api_gateway_integration_response.upgrade_get.response_parameters,
     ]))
   }
 

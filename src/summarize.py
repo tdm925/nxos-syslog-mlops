@@ -183,7 +183,7 @@ def obfl_facts(text: str):
     boots = BOOT_ROW_RE.findall(text or '')
     if boots:
         facts['boots'] = {'count': len(boots), 'card': boots[0][0], 'first': boots[0][1], 'last': boots[-1][1],
-                          'versions': list(dict.fromkeys(v for _, _, v in boots))}
+                          'versions': list(dict.fromkeys(v for _, _, v in boots)), 'last_version': boots[-1][2]}
     return facts
 
 

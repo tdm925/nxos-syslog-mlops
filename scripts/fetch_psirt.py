@@ -23,7 +23,7 @@ import urllib.request
 TOKEN_URL = 'https://id.cisco.com/oauth2/default/v1/token'
 BASE = 'https://apix.cisco.com/security/advisories/v2'
 PLATFORM = 'NEXUS9000'          # platformAlias from GET /platforms?OSType=nxos
-DEFAULT_VERSIONS = ['9.3(9)', '9.3(16)', '10.2(5)', '10.2(7)', '10.6(4)']   # the page's version list
+DEFAULT_VERSIONS = ['9.3(9)', '9.3(16)', '10.2(5)', '10.2(7)', '10.6(1)', '10.6(2)', '10.6(3)', '10.6(4)']   # versions on the pages
 OUT = pathlib.Path(__file__).resolve().parents[1] / 'data/psirt.json'
 
 

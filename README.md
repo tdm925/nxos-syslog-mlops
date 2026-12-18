@@ -65,6 +65,7 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | R | a Cisco IOS / IOS-XE (Catalyst) log is recognised and not matched to the NX-OS catalog; its own codes, IOS timestamps, storm / LACP bundling / NTP / Smart Licensing themes | pass |
 | S | `show cdp neighbors` + `show port-channel summary` pasted with the log → per-port themes name the members and the neighbour behind them | pass |
 | T | a port-channel that lost all members is a theme (how long, which members, why); an outage after a config change is not | pass |
+| U | upgrade page: advisories sorted by the pasted configuration (feature needed / any configuration / check / not applicable), what the target release closes; an L3VNI with no VLAN (a `vn-segment` typo) is found | pass |
 
 Related bugs (`src/evaluate_bugs.py`), same gate:
 
@@ -76,9 +77,10 @@ Related bugs (`src/evaluate_bugs.py`), same gate:
 | G4 | platform filter: other platforms hidden, the right Nexus 9300 families shown | all correct |
 | G5 | a WATCHDOG HIT panic on 9.3(9) finds CSCwd53591 (silent reload due to watchdog timeout, fixed in 9.3(13)) | pass |
 
-Tests H–T each come from a real fragment from work that the earlier tests did not catch
+Tests H–U each come from a real fragment from work that the earlier tests did not catch
 (memory-error cases, OBFL panic records, a boot console log, an STP dispute storm, a Catalyst log,
-a port-channel outage between two Nexus switches and a Catalyst). Every fix is pinned by
+a port-channel outage between two Nexus switches and a Catalyst, ten running-configs of core,
+border-gateway and leaf switches). Every fix is pinned by
 a gate test with the device name replaced.
 
 ## Who did what
@@ -112,6 +114,7 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 | `src/parse.py` | raw Cisco page text -> `data/nxos_syslog.json` / `.csv` |
 | `src/matcher.py` | the model |
 | `src/summarize.py` | splits a pasted fragment into records (wrapped, glued, CLI prompts, kernel lines), curated rules (mcelog, machine-check decode, status messages), rule-based summary |
+| `src/advisories.py` | which security advisories apply to a switch, from its configuration: one rule per advisory, from its "Vulnerable Products" section; configuration findings |
 | `src/bugs.py` | related Cisco bugs: exact code + TF-IDF on bug text, NX-OS version status, platform filter |
 | `src/evaluate.py` | test set + metrics A–L -> `data/eval_report.json` |
 | `src/evaluate_bugs.py` | bug tests G1–G4 -> `data/eval_bugs.json` |
@@ -120,6 +123,7 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 | `terraform/` | S3, IAM role, model, serverless endpoint, budget, 5XX alarm; `api.tf`: API Gateway with per-user API keys |
 | `scripts/invoke.py` | test client |
 | `web/index.html` + `terraform/web.tf` | page for colleagues: `GET /v1/` of the same API, read from a private S3 bucket |
+| `web/upgrade.html` | second page, `GET /v1/upgrade`: "Upgrade & security" (same API, `"mode": "upgrade"`) |
 
 ## CI/CD (GitHub Actions)
 
@@ -185,6 +189,10 @@ the public Nexus 9000 NX-OS release notes, plus a few bugs checked by hand in Ci
 Optional `"version": "9.3(16)"` and `"model": "N9K-C93180YC-FX"` add related bugs; without them the
 version is taken from `NXOS: version ...` and the model from an `N9K-...` string in the text.
 Up to 200 log records are matched per request; routine kernel lines do not count.
+`{"mode": "upgrade", "version": "9.3(9)", "target": "9.3(16)", "text": "<show running-config or show feature>"}`
+returns `upgrade`: each advisory for the version with `status` (`applies`, `upgrade_only`, `check`,
+`not_applicable`), the reason, a mitigation where one exists and whether the target release fixes it.
+Only `feature` lines and a few global commands are read; the configuration is not stored or logged.
 One key per user (`api_users`), per-key limits: 2 req/s, 500 req/day. Request bodies are not logged.
 
 ```powershell
@@ -234,6 +242,9 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
   device's local time.
 - A wrapped continuation that happens to start with a date or `%CODE` is taken as a new record.
 - The summary is rule-based: it groups and labels, it does not reason about causes (an LLM step could).
+- Upgrade page: the applicability rules cover the 26 advisories listed for 9.3(9) (Dec 2026). A new advisory
+  shows as "check" until a rule is written for it. Rules read the configuration, not the hardware: line cards,
+  user roles and Python rights are not seen.
 - IOS / IOS-XE logs are only recognised and grouped: their message texts, bugs and advisories are not looked up.
 - Neighbours are known only when `show cdp neighbors` / `show port-channel summary` are pasted with the log;
   correlating logs of several switches is still manual.
