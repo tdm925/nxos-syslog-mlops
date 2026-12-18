@@ -277,6 +277,32 @@ R_ok = (detect_platform(_r_lines) == 'ios' and detect_platform([N_text]) == 'nxo
         and record_meta(_r_lines[3])[0] is not None and record_meta(_r_lines[3])[0].year == 2025
         and any(n == 'Smart Licensing' and rx.search('SMART_LIC-3-COMM_FAILED') for n, rx, _ in THEMES))
 
+# S: 'show cdp neighbors' + 'show port-channel summary' in the paste name what is behind a disputed port
+from summarize import neighbor_context, annotate_neighbors
+_s_raw = """LEAF-TEST-01# show cdp neigh
+Device-ID          Local Intrfce  Hldtme Capability  Platform      Port ID
+ACCESS-TEST-01.example.net
+                    Eth1/2         165    S I       C9300L-48T-4X Ten2/1/1
+esx-test-01.example.net Eth1/4  164    S         VMware ESXi   vmnic3
+ACCESS-TEST-01.example.net
+                    Eth1/47        140    S I       C9300L-48T-4X Ten1/1/2
+SPINE-TEST-01(FDO00000000)
+                    Eth1/53        156    R S I s   N9K-C93180YC- Eth1/53
+
+Total entries displayed: 4
+LEAF-TEST-01# show port-ch summ
+10    Po10(SU)    Eth      LACP      Eth1/2(P)    Eth1/47(P)
+200   Po200(SU)   Eth      LACP      Eth1/4(P)
+"""
+_s_ctx = neighbor_context(_s_raw)
+_s_sum = annotate_neighbors({'themes': [{'theme': 'STP dispute on port-channel10', 'pattern': True, 'advice': ''}],
+                             'notes': []}, _s_ctx)
+S_ok = (_s_ctx.get('po10') == 'Eth1/2, Eth1/47 \u2192 ACCESS-TEST-01 (C9300L-48T-4X; Ten2/1/1, Ten1/1/2)'
+        and _s_ctx.get('eth1/4') == 'esx-test-01 (VMware ESXi, vmnic3)'
+        and _s_ctx.get('eth1/53', '').startswith('SPINE-TEST-01 (')
+        and 'ACCESS-TEST-01' in _s_sum['themes'][0]['theme'] and len(_s_sum['notes']) == 1
+        and neighbor_context('2026 Dec 12 09:41:07 LEAF01 %ETHPORT-5-IF_DOWN_LINK_FAILURE: Interface Ethernet1/49') == {})
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -298,6 +324,7 @@ report = {
     'P_psirt_by_version': bool(P_ok),
     'Q_stp_dispute_storm': bool(Q_ok),
     'R_ios_log_recognised': bool(R_ok),
+    'S_neighbors_from_cdp': bool(S_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

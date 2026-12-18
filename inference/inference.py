@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
-from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, classify_ios, detect_platform, adjust_unknown_code, obfl_facts, obfl_notes, psirt_summary  # noqa: E402
+from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, classify_ios, detect_platform, adjust_unknown_code, obfl_facts, obfl_notes, psirt_summary, neighbor_context, annotate_neighbors  # noqa: E402
 from matcher import split_line, normalize  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
 
@@ -69,7 +69,7 @@ def input_fn(body, content_type):
         panic['parts'] = sorted({int(x) for x in re.findall(r'Panic#\d+\s+Part(\d+)', raw, re.I)})
     facts = obfl_facts(raw) if re.search(r'OBFL|Panic#|Card Uptime Record|Boot History Record', raw) else {}
     return {'lines': lines, 'k': int(data.get('k', 3)), 'version': version, 'model': model, 'panic': panic,
-            'facts': facts}
+            'facts': facts, 'neighbors': neighbor_context(raw)}
 
 
 MAX_RECORDS = 200   # different messages matched against the catalog per request (repeats are matched once)
@@ -106,7 +106,7 @@ def predict_fn(req, model):
         r['input'] = line
         out.append(r)
         lines.append(line)
-    summary = summarize(lines, out)
+    summary = annotate_neighbors(summarize(lines, out), req.get('neighbors') or {})
     if req.get('facts'):
         summary.setdefault('notes', [])[0:0] = obfl_notes(req['facts'])
         summary['obfl'] = req['facts']

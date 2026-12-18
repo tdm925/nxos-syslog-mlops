@@ -72,7 +72,8 @@ if (report['A_exact_code_top1'] < 0.99 or report['B_no_code_top1'] < args.min_to
             or not report.get('O_sysmsg_and_unknown_code_kept', False)
             or not report.get('P_psirt_by_version', False)
             or not report.get('Q_stp_dispute_storm', False)
-            or not report.get('R_ios_log_recognised', False)):
+            or not report.get('R_ios_log_recognised', False)
+            or not report.get('S_neighbors_from_cdp', False)):
     sys.exit(f'Evaluation gate FAILED: {report}')
 subprocess.run([sys.executable, 'src/evaluate_bugs.py'], cwd=ROOT, check=True)
 bug_report = json.loads((ROOT / 'data/eval_bugs.json').read_text())

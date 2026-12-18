@@ -219,6 +219,8 @@
     }
     return Date.UTC(m[1] ? +m[1] : 2000, MON[m[2]], +m[3], +m[4], +m[5], +m[6]);
   }
+  var MON_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function dmy(t) { var d = new Date(t); return d.getUTCDate() + ' ' + MON_NAMES[d.getUTCMonth()]; }
   function hhmm(t) { var d = new Date(t); return ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2); }
 
   // One dot per record on a time axis, coloured by severity; dots at the same moment stack up.
@@ -243,15 +245,16 @@
       var k = Math.round(x / 6); stack[k] = (stack[k] || 0) + 1;
       var y = base - 10 * Math.min(stack[k], 5);   // at most 5 dots in a stack, so it stays inside the chart
       return '<circle cx="' + x + '" cy="' + y + '" r="5" fill="' + (SEV_COLOR[p.sev] || '#5b6b80') + '">' +
-             '<title>' + esc(p.code) + ' · ' + hhmm(p.t) + '</title></circle>';
+             '<title>' + esc(p.code) + ' · ' + dmy(p.t) + ' ' + hhmm(p.t) + '</title></circle>';
     }).join('');
     var ticks = '';
     for (var i = 0; i <= 4; i++) {
-      var tx = L + i * (R - L) / 4, tt = t0 + i * span / 4;
+      var tx = L + i * (R - L) / 4, tt = t0 + i * span / 4, anchor = i === 0 ? 'start' : i === 4 ? 'end' : 'middle';
       ticks += '<line x1="' + tx + '" y1="' + base + '" x2="' + tx + '" y2="' + (base + 4) + '" stroke="#b8c2d0"/>' +
-               '<text class="lbl" x="' + tx + '" y="' + (base + 16) + '" text-anchor="middle">' + hhmm(tt) + '</text>';
+               '<text class="lbl" x="' + tx + '" y="' + (base + 16) + '" text-anchor="' + anchor + '">' + hhmm(tt) + '</text>' +
+               '<text class="lbl" x="' + tx + '" y="' + (base + 29) + '" text-anchor="' + anchor + '">' + dmy(tt) + '</text>';
     }
-    return '<div class="tl"><svg viewBox="0 0 ' + W + ' 80" role="img" aria-label="Events over time">' +
+    return '<div class="tl"><svg viewBox="0 0 ' + W + ' 92" role="img" aria-label="Events over time">' +
       '<line x1="' + L + '" y1="' + base + '" x2="' + R + '" y2="' + base + '" stroke="#b8c2d0"/>' + ticks + dots + '</svg>' +
       '<div class="legend"><span><i style="background:#b42318"></i>sev 0–2</span><span><i style="background:#d0610f"></i>sev 3</span>' +
       '<span><i style="background:#b58100"></i>sev 4</span><span><i style="background:#5b6b80"></i>sev 5–7</span></div></div>';

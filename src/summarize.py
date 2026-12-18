@@ -518,6 +518,87 @@ def stp_disputes(records):
     return out
 
 
+# --- neighbours from 'show cdp neighbors' / 'show port-channel summary' pasted with the log -----
+CDP_HEAD_RE = re.compile(r'^\s*Device[- ]ID\s+Local Intrfce', re.I)
+CDP_ROW_RE = re.compile(r'^(?P<dev>\S+)?\s+(?P<local>(?:mgmt\d+|Eth\S+|Po\d+))\s+(?P<hold>\d+)\s+'
+                        r'(?P<cap>(?:[A-Za-z]\s+)+)(?P<plat>\S.*?)\s+(?P<port>\S+)\s*$')
+PC_ROW_RE = re.compile(r'^\s*\d+\s+Po(\d+)\(\w+\)\s+\S+\s+\S+\s+(.*)$')
+PC_MEMBER_RE = re.compile(r'(Eth\d+/\d+(?:/\d+)?)\(\w+\)')
+
+
+def port_key(name):
+    """'Ethernet1/2', 'Eth1/2' -> 'eth1/2'; 'port-channel10', 'Po10' -> 'po10'."""
+    n = name.strip().lower()
+    n = re.sub(r'^ethernet', 'eth', n)
+    return re.sub(r'^(?:port-channel|po)', 'po', n)
+
+
+def neighbor_context(raw):
+    """{port_key: 'Eth1/2, Eth1/47 -> HOST (platform; remote ports)'} from NX-OS CLI tables in the pasted text."""
+    cdp, members, dev, in_cdp = {}, {}, None, False
+    for line in (raw or '').splitlines():
+        if CDP_HEAD_RE.match(line):
+            in_cdp, dev = True, None
+            continue
+        if in_cdp:
+            if re.match(r'^\s*Total (?:cdp )?entries', line, re.I):
+                in_cdp = False
+                continue
+            m = CDP_ROW_RE.match(line)
+            if m:
+                host = m.group('dev') or dev
+                if host:
+                    host = re.sub(r'\(.*\)$', '', host).split('.')[0]
+                    cdp[port_key(m.group('local'))] = (host, m.group('plat').strip(), m.group('port'))
+                dev = None
+            elif re.match(r'^\S+\s*$', line):
+                dev = line.strip()          # long Device-ID: the rest of the row is on the next line
+            continue
+        m = PC_ROW_RE.match(line)
+        if m:
+            members['po' + m.group(1)] = PC_MEMBER_RE.findall(m.group(2))
+    ctx = {}
+    for port, (host, plat, rport) in cdp.items():
+        ctx[port] = f'{host} ({plat}, {rport})'
+    for po, mem in members.items():
+        far = {}
+        for e in mem:
+            n = cdp.get(port_key(e))
+            if n:
+                far.setdefault((n[0], n[1]), []).append(n[2])
+        if mem:
+            ctx[po] = ', '.join(mem) + (' \u2192 ' + '; '.join(f'{h} ({p}; {", ".join(r)})' for (h, p), r in far.items())
+                                        if far else '')
+    return ctx
+
+
+PORT_IN_TEXT_RE = re.compile(r'\b((?:Ethernet|Eth|port-channel|Po)\d+(?:/\d+){0,2})\b')
+
+
+def annotate_neighbors(summary, ctx):
+    """Name what is behind the ports that per-port themes talk about."""
+    if not ctx:
+        return summary
+    used = []
+    for t in summary.get('themes', []):
+        m = re.match(r'^(.*\bon )(\S+)$', t.get('theme', ''))
+        if m and port_key(m.group(2)) in ctx:
+            t["theme"] = f"{t['theme']} \u2014 {ctx[port_key(m.group(2))]}"
+            used.append(port_key(m.group(2)))
+        elif t.get('pattern'):
+            def rep(mm):
+                k = port_key(mm.group(1))
+                if k in ctx and k not in used:
+                    used.append(k)
+                    return f'{mm.group(1)} ({ctx[k]})'
+                return mm.group(1)
+            t['advice'] = PORT_IN_TEXT_RE.sub(rep, t.get('advice', ''), count=0)
+    if used:
+        summary.setdefault('notes', []).append(
+            "Neighbours are taken from 'show cdp neighbors' and 'show port-channel summary' in the pasted text.")
+    return summary
+
+
 OK_CODE_RE = re.compile(r'-[0-7]-[A-Z0-9_]*(OK|SUCCESS|ONLINE)\b|STATUS_OK')
 
 
