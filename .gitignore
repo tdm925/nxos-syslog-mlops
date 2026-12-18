@@ -10,3 +10,4 @@ data/nxos_syslog.csv
 data/catalog.json
 data/nxos-bugs-kb.json
 data/psirt.json
+data/bst-check.csv

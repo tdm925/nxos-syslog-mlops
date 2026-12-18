@@ -72,7 +72,7 @@ Related bugs (`src/evaluate_bugs.py`), same gate:
 |---|---|---|
 | G1 | a syslog line quoted in a bug finds that bug in the top 5 (optimistic: query taken from the bug text) | 121/121 |
 | G2 | ordinary messages (interface up, config, LLDP) on four NX-OS versions → no bugs | 0 false positives |
-| G3 | version status of bugs checked by hand in Cisco Bug Search Tool | all correct |
+| G3 | version status of bugs checked by hand in Cisco Bug Search Tool (fixed in your release, fixed only in a later train, closed without a fix, introduced after your release) | all correct |
 | G4 | platform filter: other platforms hidden, the right Nexus 9300 families shown | all correct |
 | G5 | a WATCHDOG HIT panic on 9.3(9) finds CSCwd53591 (silent reload due to watchdog timeout, fixed in 9.3(13)) | pass |
 
@@ -227,7 +227,9 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 - Kernel lines other than machine-check errors are only sorted into "routine" and "problem" (by level and
   keywords such as panic, Oops, Call Trace); they are not explained.
 - The bug list comes from release notes: a bug "open" there can be fixed or closed later. Statuses checked
-  in Bug Search Tool override release notes, but only a few were checked by hand.
+  by hand in Bug Search Tool override release notes: 96 bugs of the 9.3 and 10.2 trains (Dec 2026);
+  9 bugs are not visible to a CCO account without a service contract.
+- Without a fix in your train, a later release of that train is assumed to be still affected.
 - Wall time of kernel machine-check events is UTC (from the `TIME` field); NX-OS syslog time is the
   device's local time.
 - A wrapped continuation that happens to start with a date or `%CODE` is taken as a new record.

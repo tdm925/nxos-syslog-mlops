@@ -51,13 +51,20 @@ for line in BENIGN:
         for r in bm.match(code, line, v, FLEET_MODELS):
             false_pos.append(f'{v} {code} -> {r["id"]}')
 
-# G3 (expected values from manual BST checks, 2026-12-15)
+# G3 (expected values from manual BST checks, 2026-12-15 and 2026-12-18)
 EXPECT_STATUS = [
     ('CSCwf08452', '9.3(16)', 'affects_fixed_later', '10.2(7)'),
     ('CSCwf08452', '10.2(5)', 'affects_fixed_later', '10.2(7)'),
     ('CSCwf08452', '10.6(4)', None, None),
     ('CSCwf37269', '10.2(5)', 'affects_fixed_later', '10.2(7)'),
     ('CSCwe08697', '9.3(16)', 'terminated', None),
+    ('CSCvy82116', '9.3(9)', 'fixed', '9.3(9)'),
+    ('CSCwb63840', '9.3(9)', 'affects_fixed_later', '10.2(4)'),
+    ('CSCvx56768', '9.3(9)', 'affects_fixed_later', '10.1(2)'),  # no 9.3 fix: later 9.3 assumed affected
+    ('CSCvs55073', '9.3(9)', 'fixed', None),  # 'Fixed', no release listed, only 9.3(3) affected
+    ('CSCwc83676', '9.3(9)', None, None),     # affected 9.3(10) only, fixed 9.3(11)
+    ('CSCwe01850', '9.3(11)', 'terminated', None),   # Duplicate: closed without a fix
+    ('CSCwf53532', '9.3(16)', 'possibly_open', None),  # Open: stays for later releases
     ('CSCwe08697', '10.2(5)', None, None),
     ('CSCwq30014', '10.6(4)', 'terminated', None),
     ('CSCwq30014', '9.3(16)', None, None),

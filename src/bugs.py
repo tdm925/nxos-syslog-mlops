@@ -30,11 +30,14 @@ def train(v):
     return v.split('(')[0]
 
 
+CLOSED = {'Terminated', 'Duplicate', 'Unreproducible'}     # closed by Cisco without a fix
+
+
 def version_status(bug, version):
     """Return (status, fixed_in) for a device on `version`.
 
     status: fixed | affects_fixed_later | possibly_open | known_issue | terminated | None (no data)
-    BST data (manual check) wins over release notes where it has fixed releases.
+    BST data (manual check) wins over release notes where it has fixed or affected releases.
     """
     T, V = train(version), ver_key(version)
     bst = bug.get('bst') or {}
@@ -42,16 +45,23 @@ def version_status(bug, version):
     if bst.get('fixed'):
         fixed += bst['fixed']
     same = sorted({f for f in fixed if train(f) == T}, key=ver_key)
+    if same and ver_key(same[0]) <= V:
+        return 'fixed', same[0]
+    # BST affected releases in your train. Without a fix in your train a later release is assumed to be
+    # still affected (conservative); two exceptions:
+    aff_t = [a for a in bst.get('affected', []) if train(a) == T and ver_key(a)]
+    if aff_t and bst.get('status') == 'Fixed' and not bst.get('fixed') and all(ver_key(a) < V for a in aff_t):
+        return 'fixed', None                   # 'Fixed' with no release listed, only older releases affected
+    if aff_t and same and all(ver_key(a) > V for a in aff_t):
+        return None, None                      # appeared after your version and fixed later in your train
     if same:
-        if ver_key(same[0]) <= V:
-            return 'fixed', same[0]
         return 'affects_fixed_later', same[0]
     if bst.get('fixed'):                       # fixed only in another train
         later = sorted(bst['fixed'], key=ver_key)
         if ver_key(later[-1]) > V:
             return 'affects_fixed_later', later[0]
     in_train = any(train(r) == T for r in bug.get('open_in', []) + bst.get('affected', []))
-    if bst.get('status') == 'Terminated':
+    if bst.get('status') in CLOSED:
         return ('terminated', None) if in_train else (None, None)
     if in_train:
         return 'possibly_open', None
