@@ -108,6 +108,16 @@
   .hyg li { margin: 6px 0; }
   .nav { margin-left: auto; font-size: 13px; white-space: nowrap; }
   .nav a { color: var(--accent); }
+  .files { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+  .files input { font-size: 13px; }
+  table.fleet { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 10px; }
+  table.fleet th, table.fleet td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.fleet th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  table.fleet td.n { text-align: right; white-space: nowrap; }
+  table.fleet a { color: var(--accent); }
+  .dev { margin-top: 14px; }
+  .dev > summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+  .csv { margin-left: 8px; }
 </style>
 </head>
 <body>
@@ -133,7 +143,9 @@
 
   <label for="cfg" class="plain">Paste show running-config or show feature (optional: without it, advisories that depend on a feature are marked "check")</label>
   <textarea id="cfg" spellcheck="false"
-    placeholder="Only 'feature' lines and a few global commands are read (cdp, ipv6, dhcp relay, bash shell, line vty, vlan vn-segment, vrf vni). Nothing is stored. You can remove passwords, keys, addresses and the banner before pasting."></textarea>
+    placeholder="Only 'feature' lines and a few global commands are read (cdp, ipv6, dhcp relay, bash shell, line vty, vlan vn-segment, vrf vni). Nothing is stored. You can remove passwords, keys, addresses and the banner before pasting. Several devices: paste the configs one after another (each with its 'hostname# show run' line) or choose files below."></textarea>
+  <div class="files"><label for="files">Or choose files, one or more devices:</label>
+    <input id="files" type="file" multiple accept=".txt,.log,.cfg,.conf,text/plain"> <span id="filecount"></span></div>
 
   <div class="row device">
     <div><label for="ver">Current NX-OS version</label>
@@ -180,7 +192,50 @@
   var API_URL = window.API_URL || (location.origin + location.pathname.replace(/\/upgrade\/?$/, '/') + 'match');
   var $ = function (id) { return document.getElementById(id); };
   var keyEl = $('key'), rememberEl = $('remember'), cfgEl = $('cfg'),
-      goEl = $('go'), statusEl = $('status'), resultsEl = $('results');
+      goEl = $('go'), statusEl = $('status'), resultsEl = $('results'), filesEl = $('files');
+  var loadedFiles = [];     // [{name, text}], read in the browser only
+
+  filesEl.addEventListener('change', function () {
+    var list = Array.prototype.slice.call(filesEl.files || []);
+    Promise.all(list.map(function (f) {
+      return f.text().then(function (t) { return { name: f.name, text: t }; });
+    })).then(function (r) {
+      loadedFiles = r;
+      $('filecount').textContent = r.length ? r.length + ' file(s) loaded' : '';
+    });
+  });
+
+  // One running-config per device: split at 'host# show run' prompts, else at '!Command: show running-config'.
+  var PROMPT_RE = /^[^\s#]+#\s*sh(?:ow)?\s+run[^\n]*$/gm, CMD_RE = /^!Command: show running-config[^\n]*$/gm;
+  function cuts(text, re) {
+    var out = [], m; re.lastIndex = 0;
+    while ((m = re.exec(text))) out.push(m.index);
+    return out;
+  }
+  function splitDevices(text) {
+    text = text.replace(/\uFEFF/g, '');      // files saved on Windows often start with a byte-order mark
+    var at = cuts(text, PROMPT_RE);
+    if (at.length < 2) at = cuts(text, CMD_RE);
+    if (at.length < 2) return text.trim() ? [text] : [];
+    // text before the first marker is its own device only if it holds a configuration
+    if (/^(version|hostname)\s/m.test(text.slice(0, at[0]))) at.unshift(0); else at[0] = 0;
+    return at.map(function (p, i) { return text.slice(p, at[i + 1]); });
+  }
+  function deviceName(chunk, fallback) {
+    var m = /^hostname\s+(\S+)/m.exec(chunk) || /^([^\s#]+)#/m.exec(chunk);
+    return m ? m[1] : fallback;
+  }
+  function collectDevices() {
+    var devs = [];
+    splitDevices(cfgEl.value).forEach(function (c, i) { devs.push({ name: deviceName(c, 'device ' + (i + 1)), text: c }); });
+    loadedFiles.forEach(function (f) {
+      var parts = splitDevices(f.text);
+      parts.forEach(function (c, i) {
+        devs.push({ name: deviceName(c, parts.length > 1 ? f.name + ' #' + (i + 1) : f.name), text: c });
+      });
+    });
+    return devs;
+  }
 
   function store(fn) { try { return fn(window.localStorage); } catch (e) { return null; } }
   var saved = store(function (s) { return s.getItem(KEY_STORE); });
@@ -234,11 +289,10 @@
       (a.mitigation ? '<div class="mit">' + esc(a.mitigation) + '</div>' : '') + '</div>';
   }
 
-  function render(u, modelVersion) {
+  function renderReport(u, modelVersion) {
     if (!u.available) {
-      resultsEl.innerHTML = '<div class="card summary"><h2>' + esc(u.version || 'No version') + '</h2>' +
+      return '<div class="card summary"><h2>' + esc(u.version || 'No version') + '</h2>' +
         '<div class="note">' + esc(u.note || '') + '</div>' + renderHygiene(u.hygiene) + '</div>';
-      return;
     }
     var c = u.counts || {}, rel = u.relevant || 0;
     var head = esc(u.version) + ': ' + esc(u.total) + ' advisories, ' + esc(rel) +
@@ -263,7 +317,7 @@
         : '<div class="grp"><b>' + esc(g[1]) + ' (' + items.length + ')</b>' + body + '</div>';
     }).join('');
     var notes = (u.notes || []).map(function (n) { return '<div class="note">' + esc(n) + '</div>'; }).join('');
-    resultsEl.innerHTML = '<div class="card summary"><h2>' + head + '</h2>' +
+    return '<div class="card summary"><h2>' + head + '</h2>' +
       '<div class="meta">' + esc(parts.join(' · ')) + (crit ? '' : ' · no Critical advisory applies') +
       ' · advisories fetched ' + esc(u.fetched) + ' · model ' + esc(modelVersion) + '</div>' +
       tline + notes + groups + '<p class="hint">' + esc(u.note) + '</p></div>' + renderHygiene(u.hygiene);
@@ -276,24 +330,15 @@
       '<ul class="hyg">' + h.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
   }
 
-  goEl.addEventListener('click', function () {
-    var key = keyEl.value.trim();
-    if (!key) { setStatus('err', 'Enter your API key.'); return; }
-    if (!pick('ver') && !/^version\s+\d/m.test(cfgEl.value)) {
-      setStatus('err', "Choose the current version or paste a configuration with its 'version' line."); return;
-    }
-    store(function (s) { rememberEl.checked ? s.setItem(KEY_STORE, key) : s.removeItem(KEY_STORE); });
-    goEl.disabled = true; resultsEl.innerHTML = '';
-    setStatus('info', 'Checking… the first request after a pause can take up to 20 seconds.');
-    var body = JSON.stringify({ mode: 'upgrade', text: cfgEl.value, version: pick('ver'),
-                                target: pick('target'), model: pick('model') });
+  // ---------- requests ----------
+  var RETRY = [400, 424, 429, 500, 502, 503, 504];   // 429: two parallel requests can hit the 2 req/s limit
+  function request(key, payload) {
+    var body = JSON.stringify(payload);
     function call() {
       return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': key }, body: body });
     }
-    var RETRY = [400, 424, 500, 502, 503, 504];
-    call().then(function (resp) {
+    return call().then(function (resp) {
       if (resp.ok || RETRY.indexOf(resp.status) === -1) return resp;
-      setStatus('info', 'The model is waking up after a pause, trying again…');
       return new Promise(function (r) { setTimeout(r, 3000); }).then(call);
     }).then(function (resp) {
       if (resp.ok) return resp.json();
@@ -304,8 +349,164 @@
       });
     }).then(function (data) {
       if (!data.upgrade) throw new Error('The model on the server is older than this page: wait for the deploy to finish.');
-      setStatus('', ''); render(data.upgrade, data.model_version);
-    }).catch(function (e) {
+      return data;
+    });
+  }
+  // two requests at a time: the usage plan allows 2 requests per second per key
+  function runAll(key, devs, base, onDone) {
+    var results = new Array(devs.length), next = 0, done = 0;
+    return new Promise(function (resolve) {
+      function worker() {
+        if (next >= devs.length) return;
+        var i = next++, d = devs[i];
+        var hasVer = /^version\s+\d/m.test(d.text);
+        request(key, { mode: 'upgrade', text: d.text, version: hasVer ? '' : base.version,
+                       target: base.target, model: base.model })
+          .then(function (data) { results[i] = { name: d.name, data: data }; },
+                function (e) { results[i] = { name: d.name, error: e.message }; })
+          .then(function () {
+            onDone(++done, devs.length);
+            if (done === devs.length) resolve(results); else worker();
+          });
+      }
+      worker(); worker();
+    });
+  }
+
+  // ---------- fleet view ----------
+  function fleetRows(results) {
+    return results.map(function (r, i) {
+      if (r.error) return { i: i, name: r.name, error: r.error };
+      var u = r.data.upgrade, rel = (u.items || []).filter(function (a) { return a.status !== 'not_applicable'; });
+      return { i: i, name: r.name, version: u.version, available: u.available, relevant: rel.length,
+               high: rel.filter(function (a) { return a.sir === 'Critical' || a.sir === 'High'; }).length,
+               open: (u.remaining_after_target || []).length, unknown: (u.unknown_after_target || []).length,
+               findings: (u.hygiene || []).length, u: u };
+    });
+  }
+  function renderFleet(results, target) {
+    var rows = fleetRows(results), ok = rows.filter(function (r) { return !r.error && r.available; });
+    var vers = {};
+    rows.forEach(function (r) { if (r.version) vers[r.version] = (vers[r.version] || 0) + 1; });
+    var verText = Object.keys(vers).map(function (v) { return v + ' ×' + vers[v]; }).join(', ');
+    var mv = (results.filter(function (r) { return r.data; })[0] || { data: {} }).data.model_version;
+
+    // advisories relevant on at least one device
+    var adv = {};
+    ok.forEach(function (r) {
+      r.u.items.forEach(function (a) {
+        if (a.status === 'not_applicable') return;
+        var x = adv[a.id] || (adv[a.id] = { a: a, applies: [], upgrade_only: [], check: [], open: [] });
+        x[a.status].push(r.name);
+        if (a.closed_by_target === false) x.open.push(r.name);
+      });
+    });
+    var advList = Object.keys(adv).map(function (k) { return adv[k]; }).sort(function (p, q) {
+      var np = p.applies.length + p.upgrade_only.length + p.check.length,
+          nq = q.applies.length + q.upgrade_only.length + q.check.length;
+      return (SIR_ORDER[p.a.sir] - SIR_ORDER[q.a.sir]) || (nq - np);
+    });
+    function who(list) {
+      return list.length === ok.length ? 'all ' + ok.length : list.length + ' of ' + ok.length + ' (' + list.join(', ') + ')';
+    }
+    var advRows = advList.map(function (x) {
+      var where = [];
+      if (x.applies.length) where.push('by configuration on ' + who(x.applies));
+      if (x.upgrade_only.length) where.push('whatever the configuration on ' + who(x.upgrade_only));
+      if (x.check.length) where.push('to check on ' + who(x.check));
+      var t = target ? (x.open.length ? '<span class="tgt no">still open in ' + esc(target) + '</span>'
+                                      : '<span class="tgt yes">fixed in ' + esc(target) + '</span>') : '';
+      return '<div class="adv">' + sirBadge(x.a.sir) + ' <a href="' + esc(x.a.url || '#') + '" target="_blank" rel="noopener">' +
+        esc(x.a.title || x.a.id) + '</a>' + t + '<div class="why">' + esc(where.join('; ')) + '</div>' +
+        (x.a.mitigation ? '<div class="mit">' + esc(x.a.mitigation) + '</div>' : '') + '</div>';
+    }).join('');
+
+    // configuration findings, the same text on several devices shown once
+    var fnd = {};
+    ok.forEach(function (r) { (r.u.hygiene || []).forEach(function (h) { (fnd[h] = fnd[h] || []).push(r.name); }); });
+    var fndHtml = Object.keys(fnd).map(function (h) {
+      return '<li>' + esc(h) + ' <span class="why">— ' + esc(who(fnd[h])) + '</span></li>';
+    }).join('');
+
+    var table = '<table class="fleet"><tr><th>Device</th><th>Version</th><th class="n">Relevant</th>' +
+      '<th class="n">Critical + High</th>' + (target ? '<th class="n">Open after ' + esc(target) + '</th>' : '') +
+      '<th class="n">Findings</th></tr>' + rows.map(function (r) {
+        if (r.error) return '<tr><td>' + esc(r.name) + '</td><td colspan="5" class="why">' + esc(r.error) + '</td></tr>';
+        if (!r.available) return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.version || '?') +
+          '</td><td colspan="4" class="why">' + esc(r.u.note || '') + '</td></tr>';
+        return '<tr><td><a href="#dev-' + r.i + '">' + esc(r.name) + '</a></td><td>' + esc(r.version) + '</td>' +
+          '<td class="n">' + r.relevant + '</td><td class="n">' + r.high + '</td>' +
+          (target ? '<td class="n">' + r.open + (r.unknown ? ' (+' + r.unknown + ' unknown)' : '') + '</td>' : '') +
+          '<td class="n">' + r.findings + '</td></tr>';
+      }).join('') + '</table>';
+
+    var details = rows.map(function (r) {
+      if (r.error || !r.u) return '';
+      return '<details class="dev" id="dev-' + r.i + '"><summary>' + esc(r.name) + '</summary>' +
+        renderReport(r.u, mv) + '</details>';
+    }).join('');
+
+    resultsEl.innerHTML = '<div class="card summary"><h2>' + rows.length + ' devices</h2>' +
+      '<div class="meta">versions: ' + esc(verText || '?') + (target ? ' · target ' + esc(target) : '') +
+      ' · model ' + esc(mv || '?') + '<button id="csv" class="csv" type="button">Download CSV</button></div>' +
+      table + (advRows ? '<div class="grp"><b>Advisories that apply on at least one device (' + advList.length + ')</b>' +
+      advRows + '</div>' : '') + '</div>' +
+      (fndHtml ? '<div class="card"><h2 style="font-size:18px;margin:0">Configuration findings</h2>' +
+        '<div class="meta">The same finding on several devices is shown once.</div><ul class="hyg">' + fndHtml + '</ul></div>' : '') +
+      details;
+    $('csv').addEventListener('click', function () { downloadCsv(rows, target); });
+    // a device link opens its report
+    Array.prototype.forEach.call(resultsEl.querySelectorAll('table.fleet a'), function (l) {
+      l.addEventListener('click', function () {
+        var d = document.getElementById(l.getAttribute('href').slice(1));
+        if (d) d.open = true;
+      });
+    });
+  }
+  var SIR_ORDER = { Critical: 0, High: 1, Medium: 2, Low: 3 };
+
+  function downloadCsv(rows, target) {
+    function q(v) { v = String(v == null ? '' : v); return /[",;\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+    var lines = [['device', 'version', 'relevant', 'critical_high', 'open_after_' + (target || 'target'),
+                  'findings', 'error'].join(',')];
+    rows.forEach(function (r) {
+      lines.push([r.name, r.version, r.relevant, r.high, target ? r.open : '', r.findings, r.error || ''].map(q).join(','));
+    });
+    var blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'nxos-advisories-fleet.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  goEl.addEventListener('click', function () {
+    var key = keyEl.value.trim();
+    if (!key) { setStatus('err', 'Enter your API key.'); return; }
+    var devs = collectDevices();
+    if (devs.length > 50) { setStatus('err', 'Up to 50 devices at a time.'); return; }
+    var noVer = devs.filter(function (d) { return !/^version\s+\d/m.test(d.text); }).length;
+    if (!pick('ver') && (!devs.length || noVer)) {
+      setStatus('err', "Choose the current version or paste a configuration with its 'version' line."); return;
+    }
+    store(function (s) { rememberEl.checked ? s.setItem(KEY_STORE, key) : s.removeItem(KEY_STORE); });
+    goEl.disabled = true; resultsEl.innerHTML = '';
+    setStatus('info', 'Checking… the first request after a pause can take up to 20 seconds.');
+    var base = { version: pick('ver'), target: pick('target'), model: pick('model') };
+    var p;
+    if (devs.length <= 1) {      // one device (or none: version only) - the single report as before
+      p = request(key, { mode: 'upgrade', text: devs.length ? devs[0].text : '', version: base.version,
+                         target: base.target, model: base.model })
+        .then(function (data) { setStatus('', ''); resultsEl.innerHTML = renderReport(data.upgrade, data.model_version); });
+    } else {
+      p = runAll(key, devs, base, function (n, total) {
+        setStatus('info', 'Checked ' + n + ' of ' + total + ' devices…');
+      }).then(function (results) {
+        var failed = results.filter(function (r) { return r.error; }).length;
+        setStatus(failed ? 'err' : '', failed ? failed + ' device(s) could not be checked: see the table.' : '');
+        renderFleet(results, base.target);
+      });
+    }
+    p.catch(function (e) {
       setStatus('err', e.message && e.message.indexOf('Failed to fetch') === -1 ? e.message
         : 'Network error: the API could not be reached.');
     }).finally(function () { goEl.disabled = false; });

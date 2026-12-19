@@ -123,7 +123,7 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 | `terraform/` | S3, IAM role, model, serverless endpoint, budget, 5XX alarm; `api.tf`: API Gateway with per-user API keys |
 | `scripts/invoke.py` | test client |
 | `web/index.html` + `terraform/web.tf` | page for colleagues: `GET /v1/` of the same API, read from a private S3 bucket |
-| `web/upgrade.html` | second page, `GET /v1/upgrade`: "Upgrade & security" (same API, `"mode": "upgrade"`) |
+| `web/upgrade.html` | second page, `GET /v1/upgrade`: "Upgrade & security" (same API, `"mode": "upgrade"`); several configs (pasted one after another or as files) are split in the browser, sent one request per device and shown as a fleet table, an advisory-by-device summary and a CSV |
 
 ## CI/CD (GitHub Actions)
 
@@ -227,6 +227,8 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 | c-99f51d41d1 | Cisco security advisories (PSIRT openVuln API) for the stated version on Nexus 9000; optional `psirt.json` in the private bucket | + P |
 | c-594aca9b38 | STP dispute storm per port; Cisco IOS / IOS-XE logs recognised (not looked up in the NX-OS catalog, no NX-OS bugs or advisories); storm control, LACP bundling and NTP themes | + Q, R |
 | c-5f3efa5a02 | Smart Licensing theme; page: tip inside the log box, visible box border, tighter spacing | R extended |
+| c-d0dc46fa18 | neighbours from pasted `show cdp neighbors` / `show port-channel summary`; port-channel outages; dates on the timeline; bug statuses checked by hand in Bug Search Tool (96 bugs, 9.3 and 10.2 trains) | + S, T; G3 extended |
+| c-c724acac23 | NX-OS version from the OBFL boot history; new page "Upgrade & security" (`GET /v1/upgrade`): advisories sorted by the pasted configuration, what the target release closes, configuration findings; advisories also fetched for 10.6(1)–10.6(3) | + U |
 
 ## Known gaps
 
@@ -242,6 +244,8 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
   device's local time.
 - A wrapped continuation that happens to start with a date or `%CODE` is taken as a new record.
 - The summary is rule-based: it groups and labels, it does not reason about causes (an LLM step could).
+- Fleet view: up to 50 devices per run; configs are split by the `host# show run` prompt or the `!Command: show running-config`
+  header, so a config pasted without either is taken as one device.
 - Upgrade page: the applicability rules cover the 26 advisories listed for 9.3(9) (Dec 2026). A new advisory
   shows as "check" until a rule is written for it. Rules read the configuration, not the hardware: line cards,
   user roles and Python rights are not seen.
