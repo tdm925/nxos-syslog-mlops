@@ -297,3 +297,60 @@ def upgrade_report(psirt, version, target='', config_text='', model=''):
                 note='Rules come from the "Vulnerable Products" section of each advisory. Check the advisory '
                      'before acting; only feature and a few global lines of the configuration are read.')
     return base
+
+
+# ---------- draft rules for advisories that have none yet (used by scripts/draft_advisory_rules.py) ----------
+TAG_RE = re.compile(r'<[^>]+>')
+CMD_RE = re.compile(r'^\s*\S*#\s*(show [^\n]+?)\s*$', re.M)
+FEATURE_CMD_RE = re.compile(r'^show feature\s*\|\s*(?:include|inc|i)\s+(\S+)', re.I)
+RUNCFG_CMD_RE = re.compile(r'^show running-config(?:\s+\S+)*\s*\|\s*(?:include|inc|i|section)\s+(.+)$', re.I)
+
+
+def advisory_text(html):
+    """Plain text of an advisory page: tags removed, entities for the CLI examples decoded."""
+    import html as htmllib
+    text = TAG_RE.sub('\n', html.replace('<br>', '\n').replace('<br/>', '\n'))
+    return re.sub(r'\n\s*\n+', '\n', htmllib.unescape(text))
+
+
+def vulnerable_section(text):
+    """The part of the advisory between 'Vulnerable Products' and 'Products Confirmed Not Vulnerable'."""
+    m = re.search(r'Vulnerable Products(.*?)(Products Confirmed Not Vulnerable|Workarounds|Fixed Software)', text, re.S)
+    return m.group(1) if m else ''
+
+
+def draft_rule(text):
+    """A draft rule from advisory text: (kind, detail, commands). A person checks it before it goes into RULES.
+
+    kind: 'feature'  - the advisory checks a feature with 'show feature | include X' (detail = X)
+          'config'   - it checks the running-config (detail = what it greps for)
+          'always'   - it says the configuration does not matter
+          'unknown'  - nothing recognised: read the advisory
+    """
+    sec = vulnerable_section(text) or text
+    cmds = list(dict.fromkeys(c.strip() for c in CMD_RE.findall(sec)))
+    for c in cmds:
+        m = FEATURE_CMD_RE.match(c)
+        if m:
+            return 'feature', m.group(1), cmds
+    for c in cmds:
+        m = RUNCFG_CMD_RE.match(c)
+        if m:
+            return 'config', m.group(1).strip().strip('"'), cmds
+    if re.search(r'regardless of (?:the )?(?:device |software )?configuration', sec, re.I):
+        return 'always', '', cmds
+    return 'unknown', '', cmds
+
+
+def draft_rule_code(adv_id, kind, detail):
+    """Python line to paste into RULES (the advisory id prefix without its random suffix)."""
+    prefix = re.sub(r'-[A-Za-z0-9]{8}$', '', adv_id)
+    if kind == 'feature':
+        name = detail.replace('_', '-').lower()
+        return f"    '{prefix}': _feature('{name}', '{name}'),"
+    if kind == 'always':
+        return f"    '{prefix}': _always('Any configuration.'),"
+    if kind == 'config':
+        return (f"    # '{prefix}': needs a rule that looks for {detail!r} in the running-config "
+                f"(add a fact in config_facts first)")
+    return f"    # '{prefix}': read the advisory and write the rule by hand"

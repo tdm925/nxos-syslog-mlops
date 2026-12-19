@@ -65,7 +65,7 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | R | a Cisco IOS / IOS-XE (Catalyst) log is recognised and not matched to the NX-OS catalog; its own codes, IOS timestamps, storm / LACP bundling / NTP / Smart Licensing themes | pass |
 | S | `show cdp neighbors` + `show port-channel summary` pasted with the log → per-port themes name the members and the neighbour behind them | pass |
 | T | a port-channel that lost all members is a theme (how long, which members, why); an outage after a config change is not | pass |
-| U | upgrade page: advisories sorted by the pasted configuration (feature needed / any configuration / check / not applicable), what the target release closes; an L3VNI with no VLAN (a `vn-segment` typo) is found | pass |
+| U | upgrade page: advisories sorted by the pasted configuration (feature needed / any configuration / check / not applicable), what the target release closes; an L3VNI with no VLAN (a `vn-segment` typo) is found; a draft rule is read from the CLI check in an advisory page | pass |
 
 Related bugs (`src/evaluate_bugs.py`), same gate:
 
@@ -122,6 +122,7 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 | `inference/inference.py` | SageMaker handlers (`model_fn`, `predict_fn`, ...) |
 | `terraform/` | S3, IAM role, model, serverless endpoint, budget, 5XX alarm; `api.tf`: API Gateway with per-user API keys |
 | `scripts/invoke.py` | test client |
+| `scripts/draft_advisory_rules.py` | after each deploy: advisories without an applicability rule → one GitHub issue each, with the CLI check from the advisory and a draft rule |
 | `web/index.html` + `terraform/web.tf` | page for colleagues: `GET /v1/` of the same API, read from a private S3 bucket |
 | `web/upgrade.html` | second page, `GET /v1/upgrade`: "Upgrade & security" (same API, `"mode": "upgrade"`); several configs (pasted one after another or as files) are split in the browser, sent one request per device and shown as a fleet table, an advisory-by-device summary and a CSV |
 
@@ -143,6 +144,8 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
    for identical inputs, so a push that does not change the model does not redeploy the endpoint.
 4. `terraform plan` + `apply` against the S3 remote state (`terraform/backend.tf`, native S3 locking).
 5. Smoke test: the deployed endpoint must answer with the new version.
+6. Advisories without an applicability rule: one GitHub issue each with a draft rule (`scripts/draft_advisory_rules.py`,
+   `issues: write` permission). Never blocks the deploy.
 
 Repository settings: variable `AWS_ROLE_ARN`, secret `BUDGET_EMAIL`.
 The CI role name deliberately does not match `nxos-syslog-*`: the deploy policy may edit those roles,
@@ -247,7 +250,8 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 - Fleet view: up to 50 devices per run; configs are split by the `host# show run` prompt or the `!Command: show running-config`
   header, so a config pasted without either is taken as one device.
 - Upgrade page: the applicability rules cover the 26 advisories listed for 9.3(9) (Dec 2026). A new advisory
-  shows as "check" until a rule is written for it. Rules read the configuration, not the hardware: line cards,
+  shows as "check" until a rule is written for it; CI opens a GitHub issue with a draft rule (label `advisory-rule`),
+  and a person writes the final rule. Rules read the configuration, not the hardware: line cards,
   user roles and Python rights are not seen.
 - IOS / IOS-XE logs are only recognised and grouped: their message texts, bugs and advisories are not looked up.
 - Neighbours are known only when `show cdp neighbors` / `show port-channel summary` are pasted with the log;

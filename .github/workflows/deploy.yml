@@ -22,6 +22,7 @@ on:
 permissions:
   id-token: write   # lets the job request the OIDC token
   contents: read
+  issues: write     # draft_advisory_rules.py opens an issue for an advisory without a rule
 
 concurrency:
   group: deploy-prod
@@ -118,3 +119,10 @@ jobs:
             echo "Attempt $i failed (cold start?), retrying in 20 s"; sleep 20
           done
           echo "Smoke test FAILED"; echo "$resp" | head -c 500; exit 1
+
+      - name: Advisories without an applicability rule -> GitHub issue with a draft rule
+        # never blocks the deploy: such an advisory shows as "check" on the page until a rule is written
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/draft_advisory_rules.py --issues

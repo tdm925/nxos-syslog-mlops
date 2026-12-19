@@ -362,7 +362,20 @@ line vty
 _u = upgrade_report(_u_psirt, '', '9.3(16)', _u_cfg)
 _u_st = {i['id'].split('-')[3] if i['id'].startswith('cisco-sa-nxos') else i['id']: i['status'] for i in _u['items']}
 _u_none = upgrade_report(_u_psirt, '9.3(9)', '', '2026 Dec 12 09:41:07 LEAF01 %ETHPORT-5-IF_UP: Interface Ethernet1/1 is up')
-U_ok = (_u['version'] == '9.3(9)' and _u['config_seen']
+# draft rules from advisory pages (synthetic HTML in the shape of a Cisco advisory)
+from advisories import advisory_text, draft_rule, draft_rule_code
+_d_html = ('<h2>Vulnerable Products</h2><p>Affects Nexus 9000 Series Switches in standalone NX-OS mode.</p>'
+           '<h3>Determine the Status</h3><pre>switch# show feature | include nxapi<br>nxapi    1    enabled</pre>'
+           '<h2>Products Confirmed Not Vulnerable</h2><pre>switch# show running-config | include bash</pre>')
+_d1 = draft_rule(advisory_text(_d_html))
+_d2 = draft_rule(advisory_text('<h2>Vulnerable Products</h2><p>affected Nexus 9000 switches regardless of '
+                               'device configuration.</p><h2>Workarounds</h2>'))
+_d3 = draft_rule(advisory_text('<h2>Vulnerable Products</h2><pre>switch# show running-config | include '
+                               '&quot;ip dhcp relay&quot;</pre><h2>Workarounds</h2>'))
+D_ok = (_d1[:2] == ('feature', 'nxapi') and _d1[2] == ['show feature | include nxapi']
+        and draft_rule_code('cisco-sa-new-feat-AbCd1234', *_d1[:2]) == "    'cisco-sa-new-feat': _feature('nxapi', 'nxapi'),"
+        and _d2[0] == 'always' and _d3[:2] == ('config', 'ip dhcp relay'))
+U_ok = D_ok and (_u['version'] == '9.3(9)' and _u['config_seen']
         and _u_st == {'cisco-sa-napi-rce-r2shwu2j': 'not_applicable', 'cdp': 'applies', 'bshacepe': 'applies',
                       'dhcp6': 'not_applicable', 'nscpdos': 'upgrade_only', 'mppe': 'check', 'ebgp': 'not_applicable',
                       'cisco-sa-future-unknown': 'check'}
