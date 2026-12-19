@@ -65,7 +65,7 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | R | a Cisco IOS / IOS-XE (Catalyst) log is recognised and not matched to the NX-OS catalog; its own codes, IOS timestamps, storm / LACP bundling / NTP / Smart Licensing themes | pass |
 | S | `show cdp neighbors` + `show port-channel summary` pasted with the log → per-port themes name the members and the neighbour behind them | pass |
 | T | a port-channel that lost all members is a theme (how long, which members, why); an outage after a config change is not | pass |
-| U | upgrade page: advisories sorted by the pasted configuration (feature needed / any configuration / check / not applicable), what the target release closes; an L3VNI with no VLAN (a `vn-segment` typo) is found; a draft rule is read from the CLI check in an advisory page | pass |
+| U | upgrade page: advisories sorted by the pasted configuration (feature needed / any configuration / check / not applicable), what the target release closes; an L3VNI with no VLAN (a `vn-segment` typo) is found; a draft rule is read from the CLI check in an advisory page; advisories listed only for the target release are shown as new with the upgrade | pass |
 
 Related bugs (`src/evaluate_bugs.py`), same gate:
 
@@ -193,7 +193,7 @@ Optional `"version": "9.3(16)"` and `"model": "N9K-C93180YC-FX"` add related bug
 version is taken from `NXOS: version ...` and the model from an `N9K-...` string in the text.
 Up to 200 log records are matched per request; routine kernel lines do not count.
 `{"mode": "upgrade", "version": "9.3(9)", "target": "9.3(16)", "text": "<show running-config or show feature>"}`
-returns `upgrade`: each advisory for the version with `status` (`applies`, `upgrade_only`, `check`,
+returns `upgrade` (`new_in_target`: advisories listed for the target but not for the current version): each advisory for the version with `status` (`applies`, `upgrade_only`, `check`,
 `not_applicable`), the reason, a mitigation where one exists and whether the target release fixes it.
 Only `feature` lines and a few global commands are read; the configuration is not stored or logged.
 One key per user (`api_users`), per-key limits: 2 req/s, 500 req/day. Request bodies are not logged.
@@ -249,7 +249,7 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 - The summary is rule-based: it groups and labels, it does not reason about causes (an LLM step could).
 - Fleet view: up to 50 devices per run; configs are split by the `host# show run` prompt or the `!Command: show running-config`
   header, so a config pasted without either is taken as one device.
-- Upgrade page: the applicability rules cover the 26 advisories listed for 9.3(9) (Dec 2026). A new advisory
+- Upgrade page: the applicability rules cover the advisories listed for 9.3(9), 9.3(16) and 10.6(1)–10.6(4) (Dec 2026). A new advisory
   shows as "check" until a rule is written for it; CI opens a GitHub issue with a draft rule (label `advisory-rule`),
   and a person writes the final rule. Rules read the configuration, not the hardware: line cards,
   user roles and Python rights are not seen.

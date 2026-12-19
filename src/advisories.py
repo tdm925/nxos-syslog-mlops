@@ -163,6 +163,26 @@ def _model_only(pid):
     return rule
 
 
+def _models(pids, label):
+    """Affects only some models. Unknown model -> check (the configuration does not show the hardware)."""
+    def rule(f, model=''):
+        if model:
+            if any(model.upper().startswith(p) for p in pids):
+                return 'applies', f'{label}: this model is one of them.', ''
+            return 'not_applicable', f'{label}; this model is not one of them.', ''
+        return 'check', f"{label} ({', '.join(pids)}). Choose the model or check 'show module'.", ''
+    return rule
+
+
+def _bgp_iefab(f):
+    if 'bgp' in f['features']:
+        return ('applies', "'feature bgp' is configured; the affected BGP check (enforce-first-as) is on by default "
+                "and does not show in the configuration.",
+                "See the advisory's workarounds (handling of BGP path attribute 128); turning enforce-first-as off "
+                "has its own security trade-off.")
+    return 'not_applicable', "'feature bgp' is not configured.", ''
+
+
 def _python(f):
     return ('check', 'Needs a user with rights to run Python on the switch; the configuration does not show '
             'TACACS+ roles.', 'Check which roles may run Python (dev-ops or custom roles).')
@@ -194,6 +214,11 @@ RULES = {
     'cisco-sa-nxos-ici': _always('Any configuration; needs admin rights.'),
     'cisco-sa-nxos-cmdinj-Lq6jsZhH': _always('Any configuration; needs a login on the switch.'),
     'cisco-sa-nxos-cli-cmdinject': _always('Any configuration; needs a login on the switch.'),
+    'cisco-sa-n9k-s1-rce': _models(('N9324C-SE1U', 'N9348Y2C6D-SE1U', 'N9364E-SG2', 'N9396T12C-SE1', 'N9348Y12C-SE1',
+                                    'N9396Y12C-SE1', 'N9336C-SE1', 'N9K-C9804', 'N9K-C9808'),
+                                   'Only Nexus 9000 models with a Silicon One ASIC are affected'),
+    'cisco-sa-bgp-iefab': _bgp_iefab,
+    'cisco-sa-nginx-nov-2026': _always('Standalone NX-OS; the advisory names no feature or configuration that must be on.'),
     'cisco-sa-nxos-mppe': _python,
     'cisco-sa-nxos-psbe-ce': _python,
 }
@@ -269,7 +294,7 @@ def upgrade_report(psirt, version, target='', config_text='', model=''):
     advs = ((psirt or {}).get('versions') or {}).get(version)
     if advs is None:
         err = ((psirt or {}).get('errors') or {}).get(version, '')
-        base.update(items=[], counts={}, available=False, total=0, relevant=0, remaining_after_target=[],
+        base.update(items=[], counts={}, available=False, total=0, relevant=0, remaining_after_target=[], new_in_target=[],
                     unknown_after_target=[], notes=[n for n in [note_ver] if n],
                     note=('Cisco Software Checker has no data for this NX-OS version.' if '406' in err
                           else 'Security advisories were not fetched for this version.'))
@@ -286,13 +311,24 @@ def upgrade_report(psirt, version, target='', config_text='', model=''):
     relevant = [i for i in items if i['status'] != 'not_applicable']
     remain = [i['id'] for i in relevant if i['closed_by_target'] is False]
     unknown = [i['id'] for i in relevant if i['closed_by_target'] is None]
+    new = []                                    # listed for the target but not for the current version
+    cur_ids = {a['id'] for a in advs}
+    for a in ((psirt or {}).get('versions') or {}).get(target) or []:
+        if a['id'] in cur_ids:
+            continue
+        st, why, mit = judge(a, facts, model)
+        if st != 'not_applicable':
+            new.append({'id': a['id'], 'title': a.get('title'), 'sir': a.get('sir'), 'cvss': a.get('cvss'),
+                        'url': a.get('url'), 'first_fixed': a.get('first_fixed') or [], 'status': st,
+                        'reason': why, 'mitigation': mit, 'closed_by_target': False})
+    new.sort(key=lambda i: (SIR_ORDER.get(i['sir'], 9), STATUS_ORDER[i['status']]))
     notes = [n for n in [note_ver] if n]
     if facts is None:
         notes.append('No configuration in the text: advisories that depend on a feature are marked "check". '
                      'Paste show running-config or show feature to sort them.')
     base.update(available=True, items=items, counts=counts, total=len(items),
                 relevant=len(relevant), remaining_after_target=remain,
-                unknown_after_target=unknown if target else [],
+                unknown_after_target=unknown if target else [], new_in_target=new,
                 hygiene=hygiene(facts) if facts else [], notes=notes,
                 note='Rules come from the "Vulnerable Products" section of each advisory. Check the advisory '
                      'before acting; only feature and a few global lines of the configuration are read.')
@@ -300,8 +336,12 @@ def upgrade_report(psirt, version, target='', config_text='', model=''):
 
 
 # ---------- draft rules for advisories that have none yet (used by scripts/draft_advisory_rules.py) ----------
+INLINE_TAG_RE = re.compile(r'</?(?:span|b|strong|i|em|code|font|a|u|sup|sub)\b[^>]*>', re.I)
 TAG_RE = re.compile(r'<[^>]+>')
-CMD_RE = re.compile(r'^\s*\S*#\s*(show [^\n]+?)\s*$', re.M)
+PLATFORM_CMD_RE = re.compile(r'^show (?:module|inventory|version|hardware)\b', re.I)
+PROTO_CMD_RE = re.compile(r'^show (?:ip |ipv6 )?(bgp|ospf|ospfv3|isis|pim|pim6|lldp|cdp|nxapi|vpc|lacp|bfd|nv overlay|'
+                          r'evpn|mpls|sftp-server|bash-shell|dhcp|telnet|ssh)\b', re.I)
+CMD_RE = re.compile(r'^\s*\S*#[ \t\xa0]*\n?[ \t\xa0]*(show [^\n]+?)\s*$', re.M)
 FEATURE_CMD_RE = re.compile(r'^show feature\s*\|\s*(?:include|inc|i)\s+(\S+)', re.I)
 RUNCFG_CMD_RE = re.compile(r'^show running-config(?:\s+\S+)*\s*\|\s*(?:include|inc|i|section)\s+(.+)$', re.I)
 
@@ -309,7 +349,8 @@ RUNCFG_CMD_RE = re.compile(r'^show running-config(?:\s+\S+)*\s*\|\s*(?:include|i
 def advisory_text(html):
     """Plain text of an advisory page: tags removed, entities for the CLI examples decoded."""
     import html as htmllib
-    text = TAG_RE.sub('\n', html.replace('<br>', '\n').replace('<br/>', '\n'))
+    html = re.sub(r'<br\s*/?>', '\n', html, flags=re.I)
+    text = TAG_RE.sub('\n', INLINE_TAG_RE.sub('', html))     # 'switch#<span>show x</span>' stays one line
     return re.sub(r'\n\s*\n+', '\n', htmllib.unescape(text))
 
 
@@ -325,6 +366,7 @@ def draft_rule(text):
     kind: 'feature'  - the advisory checks a feature with 'show feature | include X' (detail = X)
           'config'   - it checks the running-config (detail = what it greps for)
           'always'   - it says the configuration does not matter
+          'platform' - it only checks the hardware ('show module'): list the affected PIDs with _models()
           'unknown'  - nothing recognised: read the advisory
     """
     sec = vulnerable_section(text) or text
@@ -337,8 +379,14 @@ def draft_rule(text):
         m = RUNCFG_CMD_RE.match(c)
         if m:
             return 'config', m.group(1).strip().strip('"'), cmds
+    for c in cmds:
+        m = PROTO_CMD_RE.match(c)
+        if m:
+            return 'feature', m.group(1).lower().replace(' ', '-'), cmds
     if re.search(r'regardless of (?:the )?(?:device |software )?configuration', sec, re.I):
         return 'always', '', cmds
+    if any(PLATFORM_CMD_RE.match(c) for c in cmds):
+        return 'platform', '', cmds
     return 'unknown', '', cmds
 
 
@@ -350,6 +398,8 @@ def draft_rule_code(adv_id, kind, detail):
         return f"    '{prefix}': _feature('{name}', '{name}'),"
     if kind == 'always':
         return f"    '{prefix}': _always('Any configuration.'),"
+    if kind == 'platform':
+        return f"    '{prefix}': _models(('PID-1', 'PID-2'), 'Only <these models> are affected'),   # PIDs from the advisory"
     if kind == 'config':
         return (f"    # '{prefix}': needs a rule that looks for {detail!r} in the running-config "
                 f"(add a fact in config_facts first)")

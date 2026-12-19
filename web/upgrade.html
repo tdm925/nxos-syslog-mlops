@@ -306,8 +306,14 @@
     if (u.target) {
       var left = (u.remaining_after_target || []).length, unk = (u.unknown_after_target || []).length;
       tline = '<p class="big">Upgrade to <b>' + esc(u.target) + '</b> closes <b>' + (rel - left - unk) + ' of ' + rel + '</b>' +
-        (left ? '; ' + left + ' stay open' : '') + (unk ? '; ' + unk + ' unknown (no data for the target)' : '') + '.</p>';
+        (left ? '; ' + left + ' stay open' : '') + (unk ? '; ' + unk + ' unknown (no data for the target)' : '') +
+        ((u.new_in_target || []).length ? '; <b>' + u.new_in_target.length + ' new</b> advisories listed for ' +
+          esc(u.target) + ' apply or need a check' : '') + '.</p>';
     }
+    var newHtml = (u.new_in_target || []).length
+      ? '<div class="grp"><b>Listed for ' + esc(u.target) + ' but not for ' + esc(u.version) +
+        ': new with the upgrade (' + u.new_in_target.length + ')</b>' +
+        u.new_in_target.map(function (a) { return advRow(a, ''); }).join('') + '</div>' : '';
     var groups = GROUPS.map(function (g) {
       var items = (u.items || []).filter(function (a) { return a.status === g[0]; });
       if (!items.length) return '';
@@ -320,7 +326,7 @@
     return '<div class="card summary"><h2>' + head + '</h2>' +
       '<div class="meta">' + esc(parts.join(' · ')) + (crit ? '' : ' · no Critical advisory applies') +
       ' · advisories fetched ' + esc(u.fetched) + ' · model ' + esc(modelVersion) + '</div>' +
-      tline + notes + groups + '<p class="hint">' + esc(u.note) + '</p></div>' + renderHygiene(u.hygiene);
+      tline + notes + newHtml + groups + '<p class="hint">' + esc(u.note) + '</p></div>' + renderHygiene(u.hygiene);
   }
 
   function renderHygiene(h) {
@@ -406,6 +412,15 @@
           nq = q.applies.length + q.upgrade_only.length + q.check.length;
       return (SIR_ORDER[p.a.sir] - SIR_ORDER[q.a.sir]) || (nq - np);
     });
+    var newAdv = {};
+    ok.forEach(function (r) {
+      (r.u.new_in_target || []).forEach(function (a) {
+        var x = newAdv[a.id] || (newAdv[a.id] = { a: a, on: [] });
+        x.on.push(r.name);
+      });
+    });
+    var newList = Object.keys(newAdv).map(function (k) { return newAdv[k]; })
+      .sort(function (p, q) { return SIR_ORDER[p.a.sir] - SIR_ORDER[q.a.sir]; });
     function who(list) {
       return list.length === ok.length ? 'all ' + ok.length : list.length + ' of ' + ok.length + ' (' + list.join(', ') + ')';
     }
@@ -418,6 +433,13 @@
                                       : '<span class="tgt yes">fixed in ' + esc(target) + '</span>') : '';
       return '<div class="adv">' + sirBadge(x.a.sir) + ' <a href="' + esc(x.a.url || '#') + '" target="_blank" rel="noopener">' +
         esc(x.a.title || x.a.id) + '</a>' + t + '<div class="why">' + esc(where.join('; ')) + '</div>' +
+        (x.a.mitigation ? '<div class="mit">' + esc(x.a.mitigation) + '</div>' : '') + '</div>';
+    }).join('');
+
+    var newRows = newList.map(function (x) {
+      return '<div class="adv">' + sirBadge(x.a.sir) + ' <a href="' + esc(x.a.url || '#') + '" target="_blank" rel="noopener">' +
+        esc(x.a.title || x.a.id) + '</a><div class="why">' + esc(x.a.reason) + ' — ' + esc(who(x.on)) +
+        ((x.a.first_fixed || []).length ? ' · first fixed: ' + esc(x.a.first_fixed.join(', ')) : '') + '</div>' +
         (x.a.mitigation ? '<div class="mit">' + esc(x.a.mitigation) + '</div>' : '') + '</div>';
     }).join('');
 
@@ -450,7 +472,9 @@
       '<div class="meta">versions: ' + esc(verText || '?') + (target ? ' · target ' + esc(target) : '') +
       ' · model ' + esc(mv || '?') + '<button id="csv" class="csv" type="button">Download CSV</button></div>' +
       table + (advRows ? '<div class="grp"><b>Advisories that apply on at least one device (' + advList.length + ')</b>' +
-      advRows + '</div>' : '') + '</div>' +
+      advRows + '</div>' : '') +
+      (newRows ? '<div class="grp"><b>Listed for ' + esc(target) + ' but not for the current version: new with the upgrade (' +
+        newList.length + ')</b>' + newRows + '</div>' : '') + '</div>' +
       (fndHtml ? '<div class="card"><h2 style="font-size:18px;margin:0">Configuration findings</h2>' +
         '<div class="meta">The same finding on several devices is shown once.</div><ul class="hyg">' + fndHtml + '</ul></div>' : '') +
       details;

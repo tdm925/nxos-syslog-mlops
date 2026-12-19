@@ -374,8 +374,25 @@ _d3 = draft_rule(advisory_text('<h2>Vulnerable Products</h2><pre>switch# show ru
                                '&quot;ip dhcp relay&quot;</pre><h2>Workarounds</h2>'))
 D_ok = (_d1[:2] == ('feature', 'nxapi') and _d1[2] == ['show feature | include nxapi']
         and draft_rule_code('cisco-sa-new-feat-AbCd1234', *_d1[:2]) == "    'cisco-sa-new-feat': _feature('nxapi', 'nxapi'),"
-        and _d2[0] == 'always' and _d3[:2] == ('config', 'ip dhcp relay'))
-U_ok = D_ok and (_u['version'] == '9.3(9)' and _u['config_seen']
+        and _d2[0] == 'always' and _d3[:2] == ('config', 'ip dhcp relay')
+        # a prompt and its command in separate tags (real advisory pages), a hardware-only check, a protocol check
+        and draft_rule(advisory_text('<h2>Vulnerable Products</h2><pre>switch# <b>show module</b></pre>'
+                                     '<h2>Workarounds</h2>'))[:2] == ('platform', '')
+        and draft_rule(advisory_text('<h2>Vulnerable Products</h2><pre><span>n9k#</span><br><span>show bgp sessions'
+                                     '</span></pre><h2>Workarounds</h2>'))[:2] == ('feature', 'bgp'))
+# advisories listed only for the target release (an upgrade to 10.6(1) brings new ones)
+_n_psirt = {'fetched': 'test', 'versions': {'9.3(16)': [{'id': 'cisco-sa-nxos-nscpdos-SnderkC7', 'sir': 'Medium'}],
+            '10.6(1)': [{'id': 'cisco-sa-n9k-s1-rce-EH8dEtr', 'sir': 'Critical', 'first_fixed': ['10.6(4)']},
+                        {'id': 'cisco-sa-bgp-iefab-3hb2pwtx', 'sir': 'Medium'},
+                        {'id': 'cisco-sa-nginx-nov-2026-e8jska2s', 'sir': 'High'}]}}
+_n1 = upgrade_report(_n_psirt, '9.3(16)', '10.6(1)', _u_cfg)
+_n2 = upgrade_report(_n_psirt, '9.3(16)', '10.6(1)', _u_cfg, 'N9K-C93180YC-FX')
+_n_st = lambda r: {i['id'].split('-')[2]: i['status'] for i in r['new_in_target']}
+N2_ok = (_n_st(_n1) == {'n9k': 'check', 'nginx': 'upgrade_only', 'bgp': 'applies'}
+         and _n_st(_n2) == {'nginx': 'upgrade_only', 'bgp': 'applies'}
+         and _n1['new_in_target'][0]['sir'] == 'Critical'
+         and upgrade_report(_n_psirt, '9.3(16)', '', _u_cfg)['new_in_target'] == [])
+U_ok = D_ok and N2_ok and (_u['version'] == '9.3(9)' and _u['config_seen']
         and _u_st == {'cisco-sa-napi-rce-r2shwu2j': 'not_applicable', 'cdp': 'applies', 'bshacepe': 'applies',
                       'dhcp6': 'not_applicable', 'nscpdos': 'upgrade_only', 'mppe': 'check', 'ebgp': 'not_applicable',
                       'cisco-sa-future-unknown': 'check'}
