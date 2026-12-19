@@ -144,7 +144,9 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
    for identical inputs, so a push that does not change the model does not redeploy the endpoint.
 4. `terraform plan` + `apply` against the S3 remote state (`terraform/backend.tf`, native S3 locking).
 5. Smoke test: the deployed endpoint must answer with the new version.
-6. Advisories without an applicability rule: one GitHub issue each with a draft rule (`scripts/draft_advisory_rules.py`,
+6. If the advisory refresh fails (for example an expired Cisco API secret), CI opens one issue labelled `psirt-refresh`
+   with the last log lines (credentials removed) and adds a comment on later failures; the page keeps the last good data.
+7. Advisories without an applicability rule: one GitHub issue each with a draft rule (`scripts/draft_advisory_rules.py`,
    `issues: write` permission). Never blocks the deploy.
 
 Repository settings: variable `AWS_ROLE_ARN`, secret `BUDGET_EMAIL`.

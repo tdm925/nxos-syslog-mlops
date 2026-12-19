@@ -64,18 +64,53 @@ jobs:
 
       - name: Refresh Cisco security advisories (PSIRT openVuln API)
         # skipped when the Cisco API secrets are not set; on any error the build goes on with the file from S3
+        id: psirt
         if: ${{ env.CISCO_CLIENT_ID != '' }}
         continue-on-error: true
         env:
           CISCO_CLIENT_SECRET: ${{ secrets.CISCO_CLIENT_SECRET }}   # only this step sees the secret
         run: |
           cp data/psirt.json /tmp/psirt.before.json 2>/dev/null || true
-          python scripts/fetch_psirt.py || { cp /tmp/psirt.before.json data/psirt.json 2>/dev/null; exit 1; }
+          # the log may go into a public issue: credentials are removed from it before it is saved
+          python scripts/fetch_psirt.py 2>&1 | python -c "import os,sys; t=sys.stdin.read(); [t := t.replace(v, '***') for v in (os.environ.get('CISCO_CLIENT_SECRET'), os.environ.get('CISCO_CLIENT_ID')) if v]; sys.stdout.write(t)" | tee /tmp/psirt.log
+          if [ "${PIPESTATUS[0]}" -ne 0 ]; then
+            cp /tmp/psirt.before.json data/psirt.json 2>/dev/null; exit 1
+          fi
           if cmp -s data/psirt.json /tmp/psirt.before.json; then
             echo "Advisories unchanged"
           else
             aws s3 cp data/psirt.json "$PSIRT_URI" --only-show-errors
             echo "Advisories changed: uploaded to $PSIRT_URI"
+          fi
+
+      - name: Advisory refresh failed -> GitHub issue (one open issue; later failures add a comment)
+        # the page keeps working with the last good file, so without this nobody would notice stale advisories
+        if: ${{ steps.psirt.outcome == 'failure' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "The weekly refresh of Cisco security advisories failed. The page still shows the last good data"
+            echo "(date \"advisories fetched\" on the page)."
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo "Last lines of the log:"
+            echo '```'
+            tail -n 15 /tmp/psirt.log 2>/dev/null || echo "(no log)"
+            echo '```'
+            echo
+            echo "Usual causes: the Cisco API client secret expired or was rotated (update CISCO_CLIENT_SECRET in the"
+            echo "repository secrets), or the openVuln API was down (wait for the next run). Close this issue when a run passes."
+          } > /tmp/issue.md
+          gh label create psirt-refresh --color b60205 --force --description "Cisco advisory refresh failed" >/dev/null 2>&1 || true
+          num=$(gh issue list --label psirt-refresh --state open --json number --jq '.[0].number')
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body-file /tmp/issue.md
+          else
+            gh issue create --label psirt-refresh --title "Cisco advisory refresh failed" --body-file /tmp/issue.md
           fi
 
       - name: Evaluation gate + build model artifact
