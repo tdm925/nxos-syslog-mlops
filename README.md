@@ -122,6 +122,8 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 | `inference/inference.py` | SageMaker handlers (`model_fn`, `predict_fn`, ...) |
 | `terraform/` | S3, IAM role, model, serverless endpoint, budget, 5XX alarm; `api.tf`: API Gateway with per-user API keys |
 | `scripts/invoke.py` | test client |
+| `terraform/monitoring.tf` | budget; CloudWatch: 4 metrics from a counts line in the model log (requests, records, needs review, upgrade checks; no request text), 3 alarms by e-mail (model 5xx, API 5xx, needs-review share over 40% a day), dashboard `nxos-syslog`; within the free tier |
+| `iam/github-ci-monitoring-policy.json` | extra inline policy of the CI role for the monitoring resources (metric filters, dashboard, alarms, SNS topic) |
 | `terraform/feedback.tf` | `POST /v1/feedback` (API key): API Gateway checks the body against a JSON schema (short fields only) and writes it to a private S3 bucket, no Lambda; kept 365 days |
 | `scripts/feedback_report.py` | summary of the feedback: share of "correct" per page and model version, most reported items |
 | `scripts/draft_advisory_rules.py` | after each deploy: advisories without an applicability rule → one GitHub issue each, with the CLI check from the advisory and a draft rule |

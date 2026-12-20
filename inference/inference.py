@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
@@ -97,6 +98,33 @@ def message_key(line):
 
 
 def predict_fn(req, model):
+    """Answer the request and write one line of counts to the container log (CloudWatch metric filters read it)."""
+    t0 = time.perf_counter()
+    res = _predict(req, model)
+    log_metrics(req, res, (time.perf_counter() - t0) * 1000)
+    return res
+
+
+def log_metrics(req, res, ms):
+    """Counts only: never the pasted text, hostnames or the answer itself."""
+    try:
+        if req.get('mode') == 'upgrade':
+            u = res.get('upgrade') or {}
+            m = {'mode': 'upgrade', 'config_seen': int(bool(u.get('config_seen'))),
+                 'advisories': u.get('total', 0), 'relevant': u.get('relevant', 0)}
+        else:
+            results = res.get('results') or []
+            bugs = (res.get('summary') or {}).get('bugs') or {}
+            m = {'mode': 'log', 'records': len(results),
+                 'needs_review': sum(1 for r in results if r.get('needs_review')),
+                 'bugs': len(bugs.get('items') or []), 'ios': int((res.get('summary') or {}).get('platform') == 'ios')}
+        m.update(nxos_metrics=1, ms=round(ms, 1), model_version=res.get('model_version', ''))
+        print(json.dumps(m, separators=(',', ':')), flush=True)
+    except Exception:  # noqa: BLE001 - metrics must never break an answer
+        pass
+
+
+def _predict(req, model):
     if req.get('mode') == 'upgrade':
         rep = upgrade_report(model.get('psirt'), req['version'], req['target'], req['text'], req['model'])
         rep['targets'] = sorted((model.get('psirt') or {}).get('versions') or {}, key=lambda v: vkey(v) or (0,))

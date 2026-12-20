@@ -1,0 +1,38 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "MetricFiltersOnModelLog",
+      "Effect": "Allow",
+      "Action": ["logs:PutMetricFilter", "logs:DeleteMetricFilter", "logs:DescribeMetricFilters"],
+      "Resource": ["arn:aws:logs:eu-north-1:*:log-group:/aws/sagemaker/Endpoints/nxos-syslog", "arn:aws:logs:eu-north-1:*:log-group:/aws/sagemaker/Endpoints/nxos-syslog:*"]
+    },
+    {
+      "Sid": "DescribeFilters",
+      "Effect": "Allow",
+      "Action": ["logs:DescribeMetricFilters", "logs:DescribeLogGroups"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Dashboard",
+      "Effect": "Allow",
+      "Action": ["cloudwatch:PutDashboard", "cloudwatch:GetDashboard", "cloudwatch:DeleteDashboards"],
+      "Resource": "arn:aws:cloudwatch::*:dashboard/nxos-syslog*"
+    },
+    {
+      "Sid": "Alarms",
+      "Effect": "Allow",
+      "Action": ["cloudwatch:PutMetricAlarm", "cloudwatch:DeleteAlarms", "cloudwatch:DescribeAlarms",
+                 "cloudwatch:TagResource", "cloudwatch:UntagResource", "cloudwatch:ListTagsForResource"],
+      "Resource": "arn:aws:cloudwatch:eu-north-1:*:alarm:nxos-syslog-*"
+    },
+    {
+      "Sid": "AlertTopic",
+      "Effect": "Allow",
+      "Action": ["sns:CreateTopic", "sns:DeleteTopic", "sns:GetTopicAttributes", "sns:SetTopicAttributes",
+                 "sns:Subscribe", "sns:Unsubscribe", "sns:GetSubscriptionAttributes", "sns:ListSubscriptionsByTopic",
+                 "sns:TagResource", "sns:UntagResource", "sns:ListTagsForResource"],
+      "Resource": "arn:aws:sns:eu-north-1:*:nxos-syslog-*"
+    }
+  ]
+}
