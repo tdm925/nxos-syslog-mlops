@@ -120,6 +120,9 @@
   header .brand { font-size: 12px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; opacity: .8; margin-bottom: 1px; }
   header .brand { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
   header .platform { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 10px; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35); letter-spacing: .02em; text-transform: none; font-weight: 600; opacity: 1; }
+  .card.known { border-left: 4px solid #0f766e; }
+  .card.known h2 { font-size: 18px; margin: 0 0 4px; }
+  .card.known .acts.bugs:first-of-type { margin-top: 6px; }
 </style>
 </head>
 <body>
@@ -181,7 +184,6 @@
     Linux kernel lines are not matched to the Cisco catalog: they are grouped by kernel level, machine-check errors are decoded.<br>
     Related bugs: Nexus 9000 NX-OS release notes 9.3, 10.2, 10.6 and manual checks in Cisco Bug Search Tool, Dec 2026.<br>
     Security advisories: Cisco PSIRT openVuln API (Cisco Software Checker), Nexus 9000.<br>
-    Security advisories by configuration, upgrade planning, configuration checks: <a href="upgrade">Security advisories &amp; config checks</a>.<br>
     How it works: <a href="https://github.com/tdm925/nxos-syslog-mlops" target="_blank" rel="noopener">github.com/tdm925/nxos-syslog-mlops</a></footer>
 </main>
 
@@ -382,7 +384,6 @@
       return '<li><span class="code">' + esc(a.code) + '</span>: ' + esc(a.action) + '</li>';
     }).join('');
     var notes = (s.notes || []).map(function (n) { return '<div class="note">' + esc(n) + '</div>'; }).join('');
-    var bugs = s.platform === 'ios' ? '' : renderBugs(s.bugs) + renderPsirt(s.psirt);   // bugs/advisories: NX-OS only
     return '<div class="card summary">' +
       '<h2>Summary' + (s.headline ? ': ' + esc(s.headline) : '') + '</h2>' +
       '<div class="meta">' + esc(s.records) + ' records · ' + esc(s.recognized) + ' recognized · ' +
@@ -391,7 +392,15 @@
       themes + renderTimeline(results) +
       '<table><tr><th>Message</th><th>Sev</th><th>Count</th><th>When</th></tr>' + rows + '</table>' +
       (actions ? '<div class="acts"><b>Actions from the messages</b><ul>' + actions + '</ul></div>' : '') +
-      bugs + notes + '<p class="hint">' + esc(s.disclaimer) + '</p></div>';
+      notes + '<p class="hint">' + esc(s.disclaimer) + '</p></div>';
+  }
+  // second window: known Cisco bugs and security advisories for the version (NX-OS only)
+  function renderKnown(s) {
+    if (!s || s.kind === 'config' || s.platform === 'ios') return '';
+    return '<div class="card known"><h2>Bugs &amp; security advisories</h2>' +
+      renderBugs(s.bugs) + renderPsirt(s.psirt) +
+      (s.psirt && s.psirt.total ? '<p class="hint">Advisories here are by version only. Which of them apply to a configuration: ' +
+        '<a href="upgrade">Security &amp; config checks</a>.</p>' : '') + '</div>';
   }
 
   function render(data) {
@@ -423,8 +432,10 @@
     (((data.summary || {}).bugs || {}).items || []).forEach(function (b) {
       if (b.id && codes.indexOf(b.id) === -1) codes.push(b.id);
     });
+    // window 1: the log (summary + details per record); window 2: known bugs and advisories for the version
     resultsEl.innerHTML = renderSummary(data.summary, data.model_version, data.results) +
       ((data.results || []).length ? '<details class="lines"><summary>Details per record (' + data.results.length + ')</summary>' + cards + '</details>' : '') +
+      renderKnown(data.summary) +
       feedbackBox('log', data.model_version, (data.device || {}).version || pick('ver'), codes);
   }
 

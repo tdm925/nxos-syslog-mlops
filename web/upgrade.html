@@ -194,15 +194,15 @@
   <div class="row device">
     <div><label for="ver">Current NX-OS version</label>
       <select id="ver">
-        <option value="">from the configuration ('version' line)</option>
-        <option selected>9.3(9)</option><option>9.3(16)</option><option>10.2(5)</option><option>10.2(7)</option><option>10.6(4)</option>
+        <option value="" selected>from the configuration ('version' line)</option>
+        <option>9.3(9)</option><option>9.3(16)</option><option>10.2(5)</option><option>10.2(7)</option><option>10.6(4)</option>
         <option value="other">other…</option>
       </select>
       <input id="ver-other" class="other" autocomplete="off" placeholder="e.g. 9.3(12)" hidden></div>
-    <div><label for="target">Target version</label>
+    <div><label for="target">Upgrade target (optional)</label>
       <select id="target">
-        <option value="">none (current version only)</option>
-        <option selected>9.3(16)</option><option>10.6(1)</option><option>10.6(2)</option><option>10.6(3)</option><option>10.6(4)</option>
+        <option value="" selected>none: no upgrade check</option>
+        <option>9.3(16)</option><option>10.6(1)</option><option>10.6(2)</option><option>10.6(3)</option><option>10.6(4)</option>
         <option value="other">other…</option>
       </select>
       <input id="target-other" class="other" autocomplete="off" placeholder="e.g. 10.6(5)" hidden></div>
