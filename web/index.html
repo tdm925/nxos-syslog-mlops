@@ -19,6 +19,15 @@
            border-radius: 10px; box-shadow: 0 1px 3px rgba(16, 24, 40, .06); }
   header h1 { color: var(--accent); }
   header svg { flex: none; }
+  /* dark blue band (the upgrade page has a teal one) */
+  header { background: linear-gradient(135deg, #12305f 0%, #1f5fbf 100%); border: 0; color: #fff;
+           box-shadow: 0 2px 8px rgba(18, 48, 95, .25); }
+  header h1 { color: #fff; letter-spacing: .2px; }
+  header .tag { color: #cfe0f8; }
+  .nav { margin-left: auto; font-size: 13px; white-space: nowrap; }
+  header .nav a { color: #fff; opacity: .9; border: 1px solid rgba(255,255,255,.45); border-radius: 6px;
+                  padding: 3px 9px; text-decoration: none; }
+  header .nav a:hover { opacity: 1; background: rgba(255,255,255,.12); }
   h1 { font-size: 22px; margin: 0; }
   .tag { color: var(--muted); font-size: 13px; }
   .sub { color: var(--muted); margin: 0 0 24px; }
@@ -93,8 +102,12 @@
   footer a { color: var(--accent); }
   .bst.sir.crit { background: #7f1d1d; color: #fff; } .bst.sir.high { background: #c2410c; color: #fff; }
   .bst.sir.med { background: #a16207; color: #fff; } .bst.sir.low { background: #475569; color: #fff; }
-  .fb { font-size: 14px; }
-  .fb button { margin-left: 6px; padding: 4px 10px; font-size: 13px; }
+  .fb { font-size: 13px; background: none; border: 0; box-shadow: none; padding: 4px 0; text-align: right; }
+  .fb button { margin-left: 6px; padding: 3px 10px; font-size: 13px; background: none; color: var(--muted);
+               border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  .fb button:hover:not(:disabled) { color: var(--text); border-color: var(--muted); }
+  .fb .fb-form { text-align: left; }
+  .fb .fb-form .fb-send { background: var(--accent); color: #fff; border: 0; margin: 6px 0 0; }
   .fb .fb-form { margin-top: 8px; }
   .fb .fb-form .row { display: flex; gap: 8px; margin-bottom: 6px; }
   .fb .fb-item { flex: 1; }
@@ -106,15 +119,16 @@
 <main>
   <header>
     <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
-      <rect x="2" y="8" width="44" height="20" rx="5" fill="#1f5fbf"/>
-      <g fill="#fff"><rect x="8" y="14" width="5" height="4" rx="1"/><rect x="15" y="14" width="5" height="4" rx="1"/>
+      <rect x="2" y="8" width="44" height="20" rx="5" fill="#eaf1fc"/>
+      <g fill="#1f5fbf"><rect x="8" y="14" width="5" height="4" rx="1"/><rect x="15" y="14" width="5" height="4" rx="1"/>
         <rect x="22" y="14" width="5" height="4" rx="1"/><rect x="29" y="14" width="5" height="4" rx="1"/></g>
-      <circle cx="39" cy="16" r="2" fill="#7ee0a1"/><circle cx="39" cy="22" r="2" fill="#ffb454"/>
+      <circle cx="39" cy="16" r="2" fill="#22a05a"/><circle cx="39" cy="22" r="2" fill="#f09a1a"/>
       <rect x="8" y="21" width="26" height="2" rx="1" fill="#9dbbe8"/>
-      <rect x="2" y="32" width="44" height="12" rx="4" fill="#e3e9f3"/>
-      <rect x="6" y="36" width="8" height="4" rx="1" fill="#1f5fbf"/><rect x="16" y="36" width="24" height="4" rx="1" fill="#9aa7b8"/>
+      <rect x="2" y="32" width="44" height="12" rx="4" fill="rgba(255,255,255,.22)"/>
+      <rect x="6" y="36" width="8" height="4" rx="1" fill="#fff"/><rect x="16" y="36" width="24" height="4" rx="1" fill="#9dbbe8"/>
     </svg>
     <div><h1>NX-OS log explainer</h1><div class="tag">Nexus 9000 · syslog, OBFL and kernel logs · related Cisco bugs</div></div>
+    <div class="nav"><a href="upgrade">Upgrade &amp; security →</a></div>
   </header>
   <div class="row keyrow">
     <label for="key">API key</label>
@@ -438,14 +452,15 @@
     var opts = FB_KINDS.map(function (k) { return '<option value="' + k[0] + '">' + esc(k[1]) + '</option>'; }).join('');
     var list = (items || []).slice(0, 60).map(function (i) { return '<option value="' + esc(i) + '">'; }).join('');
     return '<div class="card fb" data-page="' + esc(page) + '" data-mv="' + esc(modelVersion || '') +
-      '" data-nv="' + esc(nxosVersion || '') + '"><b>Was this answer right?</b> ' +
-      '<button type="button" class="fb-yes">Yes, correct</button> <button type="button" class="fb-no">Something is wrong</button>' +
+      '" data-nv="' + esc(nxosVersion || '') + '">' +
+      '<button type="button" class="fb-no">Something wrong? Report it</button>' +
+      '<button type="button" class="fb-yes" title="The answer was right">👍</button>' +
       '<div class="fb-form" hidden><div class="row"><select class="fb-kind">' + opts + '</select>' +
       '<input class="fb-item" maxlength="120" list="fb-items-' + esc(page) + '" placeholder="message code, bug or advisory id (optional)">' +
       '<datalist id="fb-items-' + esc(page) + '">' + list + '</datalist></div>' +
       '<textarea class="fb-comment" maxlength="500" rows="3" placeholder="What is wrong, in a few words. ' +
       'Do not paste logs, configs, hostnames, IP addresses or customer names."></textarea>' +
-      '<button type="button" class="fb-send">Send</button></div><span class="fb-msg"></span></div>';
+      '<button type="button" class="fb-send">Send report</button></div><span class="fb-msg"></span></div>';
   }
   function sendFeedback(box, kind) {
     var key = keyEl.value.trim(), msg = box.querySelector('.fb-msg');
@@ -467,7 +482,7 @@
         if (x[0].ok && x[1].ok !== false) {
           box.querySelector('.fb-form').hidden = true;
           Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) { b.disabled = true; });
-          msg.textContent = 'Thank you, saved.';
+          msg.textContent = kind === 'correct' ? 'Thanks!' : 'Thank you, saved.';
         } else {
           msg.textContent = x[0].status === 400 ? 'Not saved: a field has characters or length that is not allowed.'
             : 'Not saved (HTTP ' + x[0].status + ').';
