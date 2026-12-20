@@ -6,8 +6,8 @@
 <title>NX-OS upgrade &amp; security</title>
 <style>
   :root {
-    --bg: #f2f6f5; --card: #fff; --text: #1d2430; --muted: #687385; --line: #dde2ea;
-    --accent: #0f766e; --warn-bg: #fff6e0; --warn: #8a5a00; --err-bg: #fdecec; --err: #a32020;
+    --bg: #f6f7f9; --card: #fff; --text: #1d2430; --muted: #687385; --line: #dde2ea;
+    --accent: #1f5fbf; --warn-bg: #fff6e0; --warn: #8a5a00; --err-bg: #fdecec; --err: #a32020;
     --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   }
   * { box-sizing: border-box; }
@@ -18,14 +18,6 @@
            background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--accent);
            border-radius: 10px; box-shadow: 0 1px 3px rgba(16, 24, 40, .06); }
   header h1 { color: var(--accent); }
-  /* this page: dark teal band and a shield, so it is not mistaken for the log explainer */
-  header { background: linear-gradient(135deg, #0b3b38 0%, #0f766e 100%); border: 0; color: #fff;
-           box-shadow: 0 2px 8px rgba(11, 59, 56, .25); }
-  header h1 { color: #fff; letter-spacing: .2px; }
-  header .tag { color: #c9ece6; }
-  header .nav a { color: #fff; opacity: .9; border: 1px solid rgba(255,255,255,.45); border-radius: 6px;
-                  padding: 3px 9px; text-decoration: none; }
-  header .nav a:hover { opacity: 1; background: rgba(255,255,255,.12); }
   header svg { flex: none; }
   h1 { font-size: 22px; margin: 0; }
   .tag { color: var(--muted); font-size: 13px; }
@@ -52,7 +44,7 @@
   .bugs li { margin: 6px 0; }
   .bst { font-size: 12px; padding: 1px 6px; border-radius: 4px; margin-left: 6px; white-space: nowrap; }
   .bst.fixlater { background: #fde8e6; color: #9b1c12; } .bst.open { background: #fff4d6; color: #7a5a00; }
-  .bst.term, .bst.known { background: #eef1f5; color: #3d4a5c; } .bst.yours { background: #ddf3ef; color: #0f766e; }
+  .bst.term, .bst.known { background: #eef1f5; color: #3d4a5c; } .bst.yours { background: #e5f0ff; color: #1f5fbf; }
   .row { display: flex; gap: 12px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
   .hint { color: var(--muted); font-size: 13px; }
   button { background: var(--accent); color: #fff; border: 0; border-radius: 8px;
@@ -139,9 +131,13 @@
 <main>
   <header>
     <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
-      <path d="M24 3 L42 10 V23 C42 34 34 42 24 45 C14 42 6 34 6 23 V10 Z" fill="#e6f6f3"/>
-      <path d="M24 7 L38 12.5 V23 C38 31.5 32 38 24 41 C16 38 10 31.5 10 23 V12.5 Z" fill="#0f766e"/>
-      <path d="M16.5 24 L21.5 29 L31.5 18.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="2" y="8" width="44" height="20" rx="5" fill="#1f5fbf"/>
+      <g fill="#fff"><rect x="8" y="14" width="5" height="4" rx="1"/><rect x="15" y="14" width="5" height="4" rx="1"/>
+        <rect x="22" y="14" width="5" height="4" rx="1"/><rect x="29" y="14" width="5" height="4" rx="1"/></g>
+      <circle cx="39" cy="16" r="2" fill="#7ee0a1"/><circle cx="39" cy="22" r="2" fill="#ffb454"/>
+      <rect x="8" y="21" width="26" height="2" rx="1" fill="#9dbbe8"/>
+      <rect x="2" y="32" width="44" height="12" rx="4" fill="#e3e9f3"/>
+      <rect x="6" y="36" width="8" height="4" rx="1" fill="#1f5fbf"/><rect x="16" y="36" width="24" height="4" rx="1" fill="#9aa7b8"/>
     </svg>
     <div><h1>Upgrade &amp; security</h1><div class="tag">Nexus 9000 · which Cisco security advisories apply to this switch · what an upgrade closes</div></div>
     <div class="nav"><a href="./">← Log explainer</a></div>

@@ -19,15 +19,6 @@
            border-radius: 10px; box-shadow: 0 1px 3px rgba(16, 24, 40, .06); }
   header h1 { color: var(--accent); }
   header svg { flex: none; }
-  /* dark blue band (the upgrade page has a teal one) */
-  header { background: linear-gradient(135deg, #12305f 0%, #1f5fbf 100%); border: 0; color: #fff;
-           box-shadow: 0 2px 8px rgba(18, 48, 95, .25); }
-  header h1 { color: #fff; letter-spacing: .2px; }
-  header .tag { color: #cfe0f8; }
-  .nav { margin-left: auto; font-size: 13px; white-space: nowrap; }
-  header .nav a { color: #fff; opacity: .9; border: 1px solid rgba(255,255,255,.45); border-radius: 6px;
-                  padding: 3px 9px; text-decoration: none; }
-  header .nav a:hover { opacity: 1; background: rgba(255,255,255,.12); }
   h1 { font-size: 22px; margin: 0; }
   .tag { color: var(--muted); font-size: 13px; }
   .sub { color: var(--muted); margin: 0 0 24px; }
@@ -115,16 +106,15 @@
 <main>
   <header>
     <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
-      <rect x="2" y="8" width="44" height="20" rx="5" fill="#eaf1fc"/>
-      <g fill="#1f5fbf"><rect x="8" y="14" width="5" height="4" rx="1"/><rect x="15" y="14" width="5" height="4" rx="1"/>
+      <rect x="2" y="8" width="44" height="20" rx="5" fill="#1f5fbf"/>
+      <g fill="#fff"><rect x="8" y="14" width="5" height="4" rx="1"/><rect x="15" y="14" width="5" height="4" rx="1"/>
         <rect x="22" y="14" width="5" height="4" rx="1"/><rect x="29" y="14" width="5" height="4" rx="1"/></g>
-      <circle cx="39" cy="16" r="2" fill="#22a05a"/><circle cx="39" cy="22" r="2" fill="#f09a1a"/>
+      <circle cx="39" cy="16" r="2" fill="#7ee0a1"/><circle cx="39" cy="22" r="2" fill="#ffb454"/>
       <rect x="8" y="21" width="26" height="2" rx="1" fill="#9dbbe8"/>
-      <rect x="2" y="32" width="44" height="12" rx="4" fill="rgba(255,255,255,.22)"/>
-      <rect x="6" y="36" width="8" height="4" rx="1" fill="#fff"/><rect x="16" y="36" width="24" height="4" rx="1" fill="#9dbbe8"/>
+      <rect x="2" y="32" width="44" height="12" rx="4" fill="#e3e9f3"/>
+      <rect x="6" y="36" width="8" height="4" rx="1" fill="#1f5fbf"/><rect x="16" y="36" width="24" height="4" rx="1" fill="#9aa7b8"/>
     </svg>
     <div><h1>NX-OS log explainer</h1><div class="tag">Nexus 9000 · syslog, OBFL and kernel logs · related Cisco bugs</div></div>
-    <div class="nav"><a href="upgrade">Upgrade &amp; security →</a></div>
   </header>
   <div class="row keyrow">
     <label for="key">API key</label>
