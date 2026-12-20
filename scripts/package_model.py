@@ -76,7 +76,8 @@ if (report['A_exact_code_top1'] < 0.99 or report['B_no_code_top1'] < args.min_to
             or not report.get('S_neighbors_from_cdp', False)
             or not report.get('T_port_channel_outage', False)
             or not report.get('U_advisories_by_config', False)
-            or not report.get('V_config_not_log', False)):
+            or not report.get('V_config_not_log', False)
+            or not report.get('W_hardening_checks', False)):
     sys.exit(f'Evaluation gate FAILED: {report}')
 subprocess.run([sys.executable, 'src/evaluate_bugs.py'], cwd=ROOT, check=True)
 bug_report = json.loads((ROOT / 'data/eval_bugs.json').read_text())

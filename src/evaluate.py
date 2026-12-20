@@ -397,7 +397,7 @@ U_ok = D_ok and N2_ok and (_u['version'] == '9.3(9)' and _u['config_seen']
                       'dhcp6': 'not_applicable', 'nscpdos': 'upgrade_only', 'mppe': 'check', 'ebgp': 'not_applicable',
                       'cisco-sa-future-unknown': 'check'}
         and _u['remaining_after_target'] == ['cisco-sa-nxos-nscpdos-SnderkC7', 'cisco-sa-nxos-mppe-dhKZAFgb']
-        and len(_u['hygiene']) == 3 and 'VLAN 2824' in _u['hygiene'][2] and 'TEST-B' not in ' '.join(_u['hygiene'])
+        and len(_u['hygiene']) == 5 and 'VLAN 2824' in _u['hygiene'][2] and 'TEST-B' not in ' '.join(_u['hygiene'])
         and not _u_none['config_seen']
         and {i['status'] for i in _u_none['items'] if 'cdp' in i['id'] or 'bshacepe' in i['id']} == {'check'})
 
@@ -411,6 +411,65 @@ _v_log = ['2026 Dec 12 09:41:07 LEAF-TEST-01 %ETHPORT-5-IF_DOWN_LINK_FAILURE: In
           'ACCESS-TEST-01     Eth1/2         150    S I s       C9300L-48T-4X Gig1/1/1']
 V_ok = (is_running_config(_v_cfg) and not is_running_config(_v_cfg[2:5] + _v_log)
         and not is_running_config(_v_log) and not is_running_config([]))
+
+# W: hardening and consistency checks on a configuration (Cisco Guide to Securing NX-OS Software Devices)
+from advisories import config_facts as _cf, hygiene as _hy
+_w_bad = """version 9.3(9)
+hostname LEAF-TEST-01
+feature tacacs+
+feature bgp
+tacacs-server host 192.0.2.10 key 7 XXXX
+aaa group server tacacs+ TAC
+    server 192.0.2.10
+aaa authentication login default group TAC none
+ssh key rsa 1024
+snmp-server community public group network-operator
+snmp-server user mon network-operator auth XXXX
+ntp server 192.0.2.20 use-vrf management
+vlan 10
+  vn-segment 10010
+interface nve1
+  member vni 10010
+  member vni 10099
+interface Vlan10
+  no shutdown
+  ip address 10.0.0.1/24
+interface Ethernet1/1
+  no ip redirects
+  ip address 10.1.1.1/31
+interface mgmt0
+  ip address 192.0.2.5/24
+line vty
+  access-class SSH-IN in
+"""
+_w_good = """version 9.3(9)
+hostname LEAF-TEST-02
+feature tacacs+
+aaa group server tacacs+ TAC
+    server 192.0.2.10
+aaa authentication login default group TAC local
+aaa accounting default group TAC
+ssh key rsa 2048
+snmp-server community ro-mon group network-operator
+snmp-server community ro-mon use-ipv4acl SNMP-IN
+snmp-server globalEnforcePriv
+ntp server 192.0.2.20 key 1 use-vrf management
+ntp authenticate
+logging server 192.0.2.30 6 use-vrf management
+copp profile strict
+interface Vlan10
+  no ip redirects
+  ip address 10.0.0.1/24
+line vty
+  access-class SSH-IN in
+"""
+_w1, _w2 = _hy(_cf(_w_bad)), _hy(_cf(_w_good))
+_w_has = lambda key: any(key in x for x in _w1)
+W_ok = (all(_w_has(k) for k in ["community public", "globalEnforcePriv", "ntp authenticate", "No 'logging server'",
+                                 "aaa accounting default", "none': if the AAA", "No CoPP profile", "rsa 1024",
+                                 "1 L3 interface(s): Vlan10", "10099"])
+        and not any('mgmt0' in x or 'Ethernet1/1' in x for x in _w1)
+        and _w2 == [])
 
 report = {
     'catalog_entries': len(cat),
@@ -437,6 +496,7 @@ report = {
     'T_port_channel_outage': bool(T_ok),
     'U_advisories_by_config': bool(U_ok),
     'V_config_not_log': bool(V_ok),
+    'W_hardening_checks': bool(W_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

@@ -67,6 +67,7 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | T | a port-channel that lost all members is a theme (how long, which members, why); an outage after a config change is not | pass |
 | U | upgrade page: advisories sorted by the pasted configuration (feature needed / any configuration / check / not applicable), what the target release closes; an L3VNI with no VLAN (a `vn-segment` typo) is found; a draft rule is read from the CLI check in an advisory page; advisories listed only for the target release are shown as new with the upgrade | pass |
 | V | a `show running-config` pasted on the log page is recognised as a configuration (pointed to the upgrade page) instead of 600 lines matched as log messages; logs with CDP tables are not taken for a config | pass |
+| W | hardening checks from Cisco's NX-OS security guides (SNMP ACL and encryption, NTP authentication, remote logging, AAA accounting and fallback, CoPP, SSH key size, ICMP redirects) and L2 VNIs without a VLAN: all found in a bad config, none in a good one | pass |
 
 Related bugs (`src/evaluate_bugs.py`), same gate:
 
@@ -78,7 +79,7 @@ Related bugs (`src/evaluate_bugs.py`), same gate:
 | G4 | platform filter: other platforms hidden, the right Nexus 9300 families shown | all correct |
 | G5 | a WATCHDOG HIT panic on 9.3(9) finds CSCwd53591 (silent reload due to watchdog timeout, fixed in 9.3(13)) | pass |
 
-Tests H–V each come from a real fragment from work that the earlier tests did not catch
+Tests H–W each come from a real fragment from work that the earlier tests did not catch
 (memory-error cases, OBFL panic records, a boot console log, an STP dispute storm, a Catalyst log,
 a port-channel outage between two Nexus switches and a Catalyst, ten running-configs of core,
 border-gateway and leaf switches). Every fix is pinned by
@@ -256,8 +257,8 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 - The summary is rule-based: it groups and labels, it does not reason about causes (an LLM step could).
 - Feedback: both pages end with "Was this answer right?". Only short fields are accepted (page, kind, item id,
   versions, a 500-character comment); the logs and configs themselves are never sent with it.
-- Config checks are few: the page lists what is checked and what is not (interfaces, routing, ACLs, SNMP, AAA, NTP,
-  logging, STP, vPC, CoPP are not). "No findings" is not "the configuration is correct".
+- Config checks are limited: the page lists what is checked (advisory rules; 12 hardening checks from Cisco's NX-OS
+  security guides; 2 VNI consistency checks) and what is not (routing, ACL contents, STP, vPC, QoS, unused ports). "No findings" is not "the configuration is correct".
 - Fleet view: up to 50 devices per run; configs are split by the `host# show run` prompt or the `!Command: show running-config`
   header, so a config pasted without either is taken as one device.
 - Upgrade page: the applicability rules cover the advisories listed for 9.3(9), 9.3(16) and 10.6(1)–10.6(4) (Dec 2026). A new advisory

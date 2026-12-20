@@ -66,6 +66,7 @@ def config_facts(text):
         'no_password_strength': bool(re.search(r'^no password strength-check\s*$', text, re.M)),
         'telnet': 'telnet' in feats,
         'l3vni_gaps': l3vni_gaps,
+        'hardening': hardening_facts(text),
     }
 
 
@@ -77,6 +78,42 @@ def one_edit(a, b):
         return sum(x != y for x, y in zip(a, b)) == 1
     short, long_ = sorted((a, b), key=len)
     return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+IF_BLOCK_RE = re.compile(r'^interface (\S+)[ \t]*\n((?:[ \t]+.*\n?)*)', re.M)
+
+
+def hardening_facts(text):
+    """Facts for the hardening checks (Cisco Guide to Securing NX-OS Software Devices; NX-OS Security Primer 2025)."""
+    has = lambda rx: bool(re.search(rx, text, re.M))
+    communities = set(re.findall(r'^snmp-server community (\S+)', text, re.M))
+    with_acl = set(re.findall(r'^snmp-server community (\S+)\b.*\buse-(?:ipv4)?acl\b', text, re.M))
+    keys = re.findall(r'^ssh key (rsa|dsa|ecdsa)\s*(\d*)', text, re.M)
+    l3_redirects = []
+    for name, body in IF_BLOCK_RE.findall(text):
+        if name.lower().startswith(('mgmt', 'loopback', 'nve', 'tunnel')):
+            continue
+        if re.search(r'^\s+ip address \d', body, re.M) and not re.search(r'^\s+no ip redirects', body, re.M) \
+                and not re.search(r'^\s+shutdown\s*$', body, re.M):
+            l3_redirects.append(name)
+    nve = re.search(r'^interface nve\d+[ \t]*\n((?:[ \t]+.*\n?)*)', text, re.M)
+    l2_vnis = re.findall(r'^\s+member vni (\d+)\s*$', nve.group(1), re.M) if nve else []
+    segments = set(re.findall(r'^\s+vn-segment (\d+)', text, re.M))
+    return {
+        'snmp_no_acl': sorted(communities - with_acl),
+        'snmp_used': bool(communities) or has(r'^snmp-server user \S'),
+        'snmp_enforce_priv': has(r'^snmp-server globalEnforcePriv'),
+        'ntp_servers': has(r'^ntp server \S'),
+        'ntp_auth': has(r'^ntp authenticate\s*$'),
+        'logging_server': has(r'^logging server \S'),
+        'aaa_remote': has(r'^aaa group server (?:tacacs\+|radius) ') or has(r'^(?:tacacs|radius)-server host '),
+        'aaa_accounting': has(r'^aaa accounting default '),
+        'aaa_fallback_none': has(r'^aaa authentication login \S+.*\bnone\s*$'),
+        'copp': has(r'^copp profile (?:strict|moderate|lenient|dense)') or has(r'^control-plane\s*$'),
+        'weak_ssh_key': [f'{t} {n}'.strip() for t, n in keys if t == 'dsa' or (t == 'rsa' and n and int(n) < 2048)],
+        'l3_redirects': l3_redirects,
+        'nve_l2_without_vlan': [v for v in l2_vnis if v not in segments],
+    }
 
 
 def l3vni_without_vlan(text):
@@ -279,6 +316,33 @@ def hygiene(facts):
              if g['similar_vn_segment'] else '')
         out.append(f"VRF {g['vrf']} uses L3VNI {g['vni']}, but no VLAN has 'vn-segment {g['vni']}'{s}: "
                    f"the L3VNI of this VRF is probably down. Check 'show nve vni {g['vni']}'.")
+    h = facts.get('hardening') or {}
+    few = lambda xs: ', '.join(xs[:6]) + (f' and {len(xs) - 6} more' if len(xs) > 6 else '')
+    if h.get('snmp_no_acl'):
+        out.append(f"SNMP community {few(h['snmp_no_acl'])} has no 'use-ipv4acl': any address can poll the switch "
+                   "with it. Prefer SNMPv3; otherwise limit the community with an ACL.")
+    if h.get('snmp_used') and not h.get('snmp_enforce_priv'):
+        out.append("SNMP messages are not forced to be encrypted: 'snmp-server globalEnforcePriv' is not configured.")
+    if h.get('ntp_servers') and not h.get('ntp_auth'):
+        out.append("NTP is used without authentication ('ntp authenticate' with a trusted key is not configured): "
+                   "a forged time source can shift the clock and the log timestamps.")
+    if not h.get('logging_server') and facts.get('features'):
+        out.append("No 'logging server': logs are kept only on the switch, in a log file of limited size.")
+    if h.get('aaa_remote') and not h.get('aaa_accounting'):
+        out.append("TACACS+/RADIUS is configured but 'aaa accounting default' is not: commands are not recorded centrally.")
+    if h.get('aaa_fallback_none'):
+        out.append("'aaa authentication login … none': if the AAA servers are unreachable, logins need no password.")
+    if facts.get('features') and not h.get('copp'):
+        out.append("No CoPP profile in the configuration ('copp profile strict' or a control-plane policy): "
+                   "check 'show copp status'.")
+    if h.get('weak_ssh_key'):
+        out.append(f"Weak SSH key ({few(h['weak_ssh_key'])}): use 'ssh key rsa 2048' or longer.")
+    if h.get('l3_redirects'):
+        out.append(f"ICMP redirects are on (no 'no ip redirects') on {len(h['l3_redirects'])} L3 interface(s): "
+                   f"{few(h['l3_redirects'])}.")
+    if h.get('nve_l2_without_vlan'):
+        out.append(f"{len(h['nve_l2_without_vlan'])} L2 VNI(s) under 'interface nve' have no VLAN with that "
+                   f"'vn-segment' ({few(h['nve_l2_without_vlan'])}): leftovers from removed VLANs, or VLANs missing here.")
     return out
 
 

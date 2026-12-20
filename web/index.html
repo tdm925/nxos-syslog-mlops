@@ -25,9 +25,11 @@
   header h1 { color: #fff; letter-spacing: .2px; }
   header .tag { color: #cfe0f8; }
   .nav { margin-left: auto; font-size: 13px; white-space: nowrap; }
-  header .nav a { color: #fff; opacity: .9; border: 1px solid rgba(255,255,255,.45); border-radius: 6px;
-                  padding: 3px 9px; text-decoration: none; }
-  header .nav a:hover { opacity: 1; background: rgba(255,255,255,.12); }
+  /* links to the other page wear that page's colour (teal = advisories & config checks) */
+  header .nav a { color: #fff; background: #0f766e; border: 1px solid rgba(255,255,255,.55); border-radius: 6px;
+                  padding: 4px 10px; text-decoration: none; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+  header .nav a:hover { background: #0b5f59; }
+  #to-upgrade { background: #0f766e; } #to-upgrade:hover { background: #0b5f59; }
   h1 { font-size: 22px; margin: 0; }
   .tag { color: var(--muted); font-size: 13px; }
   .sub { color: var(--muted); margin: 0 0 24px; }
@@ -113,6 +115,8 @@
   .fb .fb-item { flex: 1; }
   .fb textarea { min-height: 60px; }
   .fb .fb-msg { margin-left: 8px; color: var(--muted); }
+  .files { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+  .files input { font-size: 13px; }
 </style>
 </head>
 <body>
@@ -128,7 +132,7 @@
       <rect x="6" y="36" width="8" height="4" rx="1" fill="#fff"/><rect x="16" y="36" width="24" height="4" rx="1" fill="#9dbbe8"/>
     </svg>
     <div><h1>NX-OS log explainer</h1><div class="tag">Nexus 9000 · syslog, OBFL and kernel logs · related Cisco bugs</div></div>
-    <div class="nav"><a href="upgrade">Advisories &amp; config checks →</a></div>
+    <div class="nav"><a href="upgrade">Security &amp; config checks →</a></div>
   </header>
   <div class="row keyrow">
     <label for="key">API key</label>
@@ -139,6 +143,8 @@
   <label for="lines" class="plain">Paste Nexus 9000 log lines: syslog, OBFL stack trace, kernel or console output (or describe a symptom in words)</label>
   <textarea id="lines" spellcheck="false"
     placeholder="Tip: replace customer IP addresses and device names before pasting. They are not needed for matching."></textarea>
+  <div class="files"><label for="files">Or choose log files (read in the browser and put into the box above, so you can check them before sending):</label>
+    <input id="files" type="file" multiple accept=".txt,.log,text/plain"></div>
 
   <div class="row device">
     <div><label for="ver">NX-OS version (for related bugs)</label>
@@ -204,6 +210,19 @@
     countEl.textContent = n ? n + (n === 1 ? ' line pasted' : ' lines pasted') : '';
   }
   linesEl.addEventListener('input', updateCount);
+
+  // files are read in the browser and appended to the text box; nothing is sent until Explain is pressed
+  var filesEl = $('files');
+  filesEl.addEventListener('change', function () {
+    var list = Array.prototype.slice.call(filesEl.files || []);
+    Promise.all(list.map(function (f) { return f.text(); })).then(function (texts) {
+      var add = texts.map(function (t) { return t.replace(/\uFEFF/g, '').trim(); })
+        .filter(function (t) { return t; }).join('\n');
+      if (add) linesEl.value = linesEl.value.trim() ? linesEl.value.replace(/\s+$/, '') + '\n' + add : add;
+      filesEl.value = '';               // the same file can be chosen again
+      updateCount();
+    });
+  });
 
   function errorText(status) {
     if (status === 403) return 'The API key is missing or not valid.';
@@ -334,7 +353,7 @@
     if (s.kind === 'config') {          // a running-config pasted here: send it to the upgrade page instead
       return '<div class="card summary"><h2>' + esc(s.headline) + '</h2>' +
         (s.notes || []).map(function (n) { return '<p>' + esc(n) + '</p>'; }).join('') +
-        '<p><button type="button" id="to-upgrade">Check it on Advisories &amp; config checks →</button></p>' +
+        '<p><button type="button" id="to-upgrade">Check it on Security &amp; config checks →</button></p>' +
         '<p class="hint">The configuration is handed over inside this browser tab only (session storage) and is not stored.</p></div>';
     }
     var period = s.period && s.period.first ? esc(s.period.first) + ' – ' + esc(s.period.last) : 'no timestamps';

@@ -23,9 +23,10 @@
            box-shadow: 0 2px 8px rgba(11, 59, 56, .25); }
   header h1 { color: #fff; letter-spacing: .2px; }
   header .tag { color: #c9ece6; }
-  header .nav a { color: #fff; opacity: .9; border: 1px solid rgba(255,255,255,.45); border-radius: 6px;
-                  padding: 3px 9px; text-decoration: none; }
-  header .nav a:hover { opacity: 1; background: rgba(255,255,255,.12); }
+  /* the link to the other page wears that page's colour (blue = log explainer) */
+  header .nav a { color: #fff; background: #1f5fbf; border: 1px solid rgba(255,255,255,.55); border-radius: 6px;
+                  padding: 4px 10px; text-decoration: none; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+  header .nav a:hover { background: #184c99; }
   header svg { flex: none; }
   h1 { font-size: 22px; margin: 0; }
   .tag { color: var(--muted); font-size: 13px; }
@@ -162,7 +163,7 @@
 
   <label for="cfg" class="plain">Paste show running-config or show feature (optional: without it, advisories that depend on a feature are marked "check")</label>
   <textarea id="cfg" spellcheck="false"
-    placeholder="Only 'feature' lines and a few global commands are read (cdp, ipv6, dhcp relay, bash shell, line vty, vlan vn-segment, vrf vni). Nothing is stored. You can remove passwords, keys, addresses and the banner before pasting. Several devices: paste the configs one after another (each with its 'hostname# show run' line) or choose files below."></textarea>
+    placeholder="Only 'feature' lines and some global and interface commands are read (see 'What is checked'). Nothing is stored. You can remove passwords, keys, addresses and the banner before pasting. Several devices: paste the configs one after another (each with its 'hostname# show run' line) or choose files below."></textarea>
   <div class="files"><label for="files">Or choose files, one or more devices:</label>
     <input id="files" type="file" multiple accept=".txt,.log,.cfg,.conf,text/plain"> <span id="filecount"></span></div>
   <details class="scope"><summary>What is checked, and what is not</summary>
@@ -172,11 +173,17 @@
         for this tool: <code>feature</code> lines, CDP (global), LLDP, DHCPv6 relay and IPv6 addresses, Bash shell,
         TACACS+/RADIUS <code>directed-request</code>, IPv6 snooping, MPLS; platform-only advisories by the switch model.</li>
       <li><b>Upgrade</b>: which of these advisories the target release fixes, and which advisories are new in it.</li>
-      <li><b>Configuration findings</b>: <code>line vty</code> without <code>access-class</code>,
-        <code>no password strength-check</code>, <code>feature telnet</code>, a VRF L3VNI with no VLAN <code>vn-segment</code>.</li>
+      <li><b>Hardening</b> (Cisco Guide to Securing NX-OS Software Devices; Cisco NX-OS Security Primer):
+        <code>line vty</code> without <code>access-class</code>, <code>no password strength-check</code>,
+        <code>feature telnet</code>, SNMP community without ACL, no <code>snmp-server globalEnforcePriv</code>,
+        NTP without <code>ntp authenticate</code>, no <code>logging server</code>, TACACS+/RADIUS without
+        <code>aaa accounting default</code>, login fallback <code>none</code>, no CoPP profile, SSH key shorter than
+        2048 bits, L3 interfaces without <code>no ip redirects</code>.</li>
+      <li><b>Consistency</b>: a VRF L3VNI with no VLAN <code>vn-segment</code> (a typo), L2 VNIs under
+        <code>interface nve</code> with no VLAN.</li>
     </ul>
-    <p><b>Not checked</b>: interfaces and ports, routing (BGP, OSPF, route-maps, route-targets), ACL contents, SNMP, AAA,
-      NTP, logging, STP, vPC, CoPP and QoS, unused ports. <b>"No findings" means that none of the checks above found
+    <p><b>Not checked</b>: interface settings other than ICMP redirects, routing (BGP, OSPF, route-maps,
+      route-targets), ACL contents, SNMP views and users, AAA roles, STP, vPC, QoS, unused ports, banners. <b>"No findings" means that none of the checks above found
       something, not that the configuration is correct.</b></p>
   </details>
 
