@@ -511,6 +511,42 @@ X_ok = (len(_x_recs) == 7 and _x_note and _x_note.startswith('3 internal event-h
         and all(x['results'][0]['source'] == 'curated' for x in _x_m[2:6])
         and _x_sum['needs_review'] == 0)
 
+# Y: a switch boot in the log (vPC peer that reloaded) and unsupported transceivers
+_y_raw = """LEAF-TEST-02# show logging logfile | include "Jan 16 14:5"
+2026 Jan 16 14:55:23.439 LEAF-TEST-02 %PLATFORM-5-PS_FOUND: Power supply 1 found (Serial number TEST0001)
+2026 Jan 16 14:55:23.439 LEAF-TEST-02 %PLATFORM-2-PS_OK: Power supply 1 ok (Serial number TEST0001)
+2026 Jan 16 14:55:23.470 LEAF-TEST-02 %PLATFORM-5-FAN_DETECT: Fan module 1 (Serial number ) Fan1(sys_fan1) detected
+2026 Jan 16 14:55:25.411 LEAF-TEST-02 %VDC_MGR-5-VDC_STATE_CHANGE: vdc 1 state changed to create pending
+2026 Jan 16 14:55:26.014 LEAF-TEST-02  %DAEMON-2-SYSTEM_MSG: <<%ASCII-CFG-2-CONF_CONTROL>> Binary restore - ascii-cfg[19288]
+2026 Jan 16 14:55:53.256 LEAF-TEST-02 %USER-0-SYSTEM_MSG: end of default policer - copp
+2026 Jan 16 14:55:58.122 LEAF-TEST-02 %MODULE-5-ACTIVE_SUP_OK: Supervisor 1 is active (Serial number: TEST0002)
+2026 Jan 16 14:56:05.072 LEAF-TEST-02 %ETH_PORT_CHANNEL-5-CREATED: port-channel1 created
+2026 Jan 16 14:56:05.717 LEAF-TEST-02 %VDC_MGR-2-VDC_ONLINE: vdc 1 has come online
+2026 Jan 16 14:56:05.971 LEAF-TEST-02 %ETHPORT-5-IF_DOWN_PORT_CHANNEL_MEMBERS_DOWN: Interface port-channel1 is down (No operational members)
+2026 Jan 16 14:57:59.345 LEAF-TEST-02 %ASCII-CFG-2-CONF_CONTROL: System ready
+2026 Jan 16 14:58:12.295 LEAF-TEST-02 %ETHPORT-3-IF_UNSUPPORTED_TRANSCEIVER: Transceiver on interface Ethernet1/2 is not supported
+2026 Jan 16 14:58:12.297 LEAF-TEST-02 %ETHPORT-5-IF_DOWN_ADMIN_DOWN: Interface Ethernet1/2 is down (Administratively down)
+2026 Jan 16 14:58:12.412 LEAF-TEST-02 %ETHPORT-3-IF_UNSUPPORTED_TRANSCEIVER: Transceiver on interface Ethernet1/3 is not supported
+2026 Jan 16 14:58:12.415 LEAF-TEST-02 %ETHPORT-5-IF_DOWN_ADMIN_DOWN: Interface Ethernet1/3 is down (Administratively down)
+2026 Jan 16 14:58:18.642 LEAF-TEST-02 %ETHPORT-3-IF_UNSUPPORTED_TRANSCEIVER: Transceiver on interface Ethernet1/25 is not supported
+2026 Jan 16 14:58:18.645 LEAF-TEST-02 %ETHPORT-5-IF_DOWN_NONE: Interface Ethernet1/25 is down (None)
+2026 Jan 16 14:59:08.771 LEAF-TEST-02 %ETHPORT-5-IF_UP: Interface port-channel1 is up in mode trunk
+2026 Jan 16 14:59:22.493 LEAF-TEST-02 %OSPF-5-ADJCHANGE:  ospf-UNDERLAY [24613]  Nbr 192.0.2.48 on Vlan3600 went FULL
+LEAF-TEST-02#"""
+_y_recs = split_records(_y_raw, limit=5000)
+_y_m = [classify_sysmsg(r) or classify_nocode(r, force=True) or apply_curated(r, adjust_unknown_code(r, m.match(r))) for r in _y_recs]
+_y_sum = _summ(_y_recs, _y_m)
+_y_names = [t['theme'] for t in _y_sum['themes']]
+_y_rel = _y_sum['themes'][0]['advice'] if _y_sum['themes'] else ''
+_y_ut = [t for t in _y_sum['themes'] if t['theme'] == 'Unsupported transceivers']
+Y_ok = (_y_sum['headline'] == 'Switch reload'
+        and 'boot from Jan 16 14:55:23' in _y_rel and "'System ready' 14:57:59" in _y_rel and 'Po1 14:59:08' in _y_rel
+        and 'show system reset-reason' in _y_rel and 'show logging nvram' in _y_rel and 'port-channel1' in _y_rel
+        and not any(n.startswith('Port-channel') or n.startswith('Power') or n.startswith('Routing') for n in _y_names)
+        and bool(_y_ut) and 'Eth1/2-3, Eth1/25' in _y_ut[0]['advice'] and 'Not shut down: Eth1/25.' in _y_ut[0]['advice']
+        and [a['code'] for a in _y_sum['actions']] == ['ETHPORT-3-IF_UNSUPPORTED_TRANSCEIVER']
+        and all(g.get('boot') for g in _y_sum['groups']))
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -538,6 +574,7 @@ report = {
     'V_config_not_log': bool(V_ok),
     'W_hardening_checks': bool(W_ok),
     'X_event_history_mac_moves': bool(X_ok),
+    'Y_reload_unsupported_optics': bool(Y_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

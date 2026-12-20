@@ -123,6 +123,7 @@
   .card.known { border-left: 4px solid #0f766e; }
   .card.known h2 { font-size: 18px; margin: 0 0 4px; }
   .card.known .acts.bugs:first-of-type { margin-top: 6px; }
+  .bootc { font-size: 11px; color: #475467; background: #eef1f5; border: 1px solid #d0d5dd; border-radius: 8px; padding: 0 6px; }
 </style>
 </head>
 <body>
@@ -256,7 +257,7 @@
     var n = (name || '').toLowerCase();
     return n.indexOf('memory') >= 0 ? ICONS.memory : n.indexOf('power') >= 0 ? ICONS.power
          : n.indexOf('interface') >= 0 || n.indexOf('flapping') >= 0 || n.indexOf('mac moves') >= 0 ? ICONS.link : n.indexOf('routing') >= 0 ? ICONS.routing
-         : n.indexOf('process') >= 0 ? ICONS.process : ICONS.other;
+         : n.indexOf('process') >= 0 || n.indexOf('reload') >= 0 ? ICONS.process : n.indexOf('transceiver') >= 0 ? ICONS.link : ICONS.other;
   }
 
   var SEV_COLOR = ['#b42318', '#b42318', '#b42318', '#d0610f', '#b58100', '#5b6b80', '#5b6b80', '#5b6b80'];
@@ -376,7 +377,8 @@
       var when = g.first ? esc(g.first) + (g.last !== g.first ? ' – ' + esc(g.last) : '') : '';
       return '<tr><td><span class="code">' + esc(g.code) + '</span>' +
         (g.source === 'curated' ? ' <span class="cur">curated</span>' : '') +
-        (g.needs_review ? ' <span class="review">needs review</span>' : '') + '</td>' +
+        (g.needs_review ? ' <span class="review">needs review</span>' : '') +
+        (g.boot ? ' <span class="bootc" title="all of these messages are from the switch start-up">boot</span>' : '') + '</td>' +
         '<td><span class="sev sev' + esc(g.severity) + '">' + esc(g.severity) + '</span></td>' +
         '<td>' + esc(g.count) + '</td><td>' + when + '</td></tr>';
     }).join('');

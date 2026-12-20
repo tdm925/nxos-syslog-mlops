@@ -5,7 +5,7 @@ carry source "curated" so the page can show them differently.
 """
 import re
 import collections
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 # A new record starts with a timestamp ("2026 Apr  5 18:47:32.420", "Apr  5 18:47:32"), with %CODE,
 # or is a Linux kernel line "<7>[58873454.159445] ..." (OBFL stack traces, dmesg).
@@ -275,6 +275,7 @@ CURATED = [
     },
     {
         'id': 'HMM_DUP_IP',
+        'display': 'hmm (duplicate host IP)',     # the line has no message code: name it after the process
         'pattern': re.compile(r'\bhmm: \(\S+\) \[IPv[46]\] Detected a potential duplicate host'),
         'severity': lambda r: 3,
         'explanation': 'Host mobility manager (HMM) of the VXLAN EVPN fabric saw the same host IP address move '
@@ -373,7 +374,7 @@ def apply_curated(record: str, match: dict):
             code = re.search(r'%([A-Za-z0-9_\-]+?-([0-7])-[A-Za-z0-9_]+)', record)
             label = code.group(1) if code else ('KERNEL' if record.startswith(('<', '[')) else 'SYSLOG')
             sev = int(code.group(2)) if code else rule.get('severity', lambda r: 5)(record)
-            entry = {'code': f"{label} ({rule['id']})",
+            entry = {'code': rule.get('display') if not code and rule.get('display') else f"{label} ({rule['id']})",
                      'severity': sev,
                      'message': '', 'explanation': rule['explanation'], 'action': rule['action'],
                      'source': 'curated', 'score': 1.0}
@@ -524,7 +525,7 @@ MAC_FLAP_RE = re.compile(r'L2FM_MAC_FLAP_DISABLE_LEARN: Disabling learning in vl
 DUP_HOST_RE = re.compile(r'L2RIB_DUPLICATE_HOST_DURING_(LOCAL|REMOTE)_UPDATE\w*: Detected duplicate host MAC '
                          r'([0-9a-fA-F.]{14}) in topology:\s*(\d+)')
 HMM_DUP_RE = re.compile(r'\bhmm: \((\S+)\) \[IPv[46]\] Detected a potential duplicate host (\S+)')
-MAC_THEME_CODE_RE = re.compile(r'L2FM_MAC_FLAP|L2RIB_|HMM_DUP_IP')    # these go to the MAC moves theme only
+MAC_THEME_CODE_RE = re.compile(r'L2FM_MAC_FLAP|L2RIB_|duplicate host IP')    # these go to the MAC moves theme only
 FROZEN_RE = re.compile(r'PERMANENTLY_FROZEN: .*?MAC ([0-9a-fA-F.]{14}) in topology:\s*(\d+)')
 
 
@@ -582,6 +583,104 @@ def mac_move_theme(mm):
                '(TAC note 213906, Nexus 9000 MAC move troubleshooting).')
     return {'theme': 'MAC moves / duplicate hosts', 'events': sum(mm['vlans'].values()) + len(mm['dups']) + len(mm['frozen']) + len(mm['ips']),
             'codes': [], 'worst_severity': 2, 'pattern': True, 'advice': advice}
+
+
+# --- the switch reloaded: a boot sequence in the log ---------------------------------------------------------------
+BOOT_MARK_RE = re.compile(r'(?P<restore><<%ASCII-CFG-2-CONF_CONTROL>> Binary restore)|(?P<online>%VDC_MGR-2-VDC_ONLINE)|'
+                          r'(?P<sup>%MODULE-5-ACTIVE_SUP_OK)|(?P<ready>%ASCII-CFG-2-CONF_CONTROL: System ready)|'
+                          r'(?P<create>%VDC_MGR-5-VDC_STATE_CHANGE: vdc 1 state changed to create)')
+BOOT_GRACE_S = 120          # ports, port-channels and adjacencies come up during this time after 'System ready'
+PC_UP_LINE_RE = re.compile(r'Interface (port-channel\d+) is up\b')
+
+
+def boot_window(records):
+    """(start, end, facts) when the log holds a switch boot sequence (at least two markers), else None."""
+    marks, stamped = {}, []
+    for rec in records:
+        ts, _ = record_meta(rec)
+        if ts:
+            stamped.append((ts, rec))
+        m = BOOT_MARK_RE.search(rec)
+        if m and ts:
+            marks.setdefault(m.lastgroup, ts)
+    if len(marks) < 2:
+        return None
+    first = min(marks.values())
+    start = min((t for t, _ in stamped if first - timedelta(seconds=60) <= t <= first), default=first)
+    ready = marks.get('ready')
+    end = (ready or max(marks.values())) + timedelta(seconds=BOOT_GRACE_S)
+    before = [t for t, _ in stamped if t < start]
+    pcs = {}
+    for t, rec in stamped:
+        u = PC_UP_LINE_RE.search(rec)
+        if u and start <= t <= end:
+            pcs.setdefault(u.group(1), t)
+    return start, end, {'marks': marks, 'ready': ready, 'gap_from': max(before) if before else None, 'pc_up': pcs}
+
+
+def reload_theme(bw, ports_down):
+    start, end, f = bw
+    m = f['marks']
+    steps = [f"boot from {_fmt(start)}"]
+    for key, label in (('restore', "configuration restored"), ('online', 'vdc online'), ('ready', "'System ready'")):
+        if key in m:
+            steps.append(f"{label} {_fmt(m[key])[-8:]}")
+    if f['pc_up']:
+        steps.append('port-channels up: ' + ', '.join(f"{p.replace('port-channel', 'Po')} {_fmt(t)[-8:]}"
+                                                     for p, t in sorted(f['pc_up'].items(), key=lambda x: x[1])))
+    before = (f"no log lines between {_fmt(f['gap_from'])} and the boot" if f['gap_from']
+              else 'the log before the boot is not in this fragment')
+    advice = ('; '.join(steps) + f"; {before}. The switch reloaded or was power-cycled. Messages during the start-up "
+              '(power supplies and fans found, port-channels created and down, modules online, adjacencies coming up) '
+              'are part of the boot, not separate faults. Find the reason: '
+              "'show system reset-reason', 'show logging onboard' (reset reason, stack trace) and 'show version' "
+              "(last reset). The log file is not kept across a reload, but up to 100 messages of severity 0\u20132 from "
+              "before it are kept in 'show logging nvram'. On a vPC peer, the peer-link and vPCs went down at the same time.")
+    if ports_down:
+        advice += f" Port-channels down during the boot (normal at start-up): {', '.join(ports_down)}."
+    return {'theme': 'Switch reload', 'events': len(m), 'codes': [], 'worst_severity': 1, 'pattern': True,
+            'advice': advice}
+
+
+# --- transceivers the switch does not support -------------------------------------------------------------------------
+UNSUP_RE = re.compile(r'IF_UNSUPPORTED_TRANSCEIVER: Transceiver on interface (\S+) is not supported')
+PORT_STATE_RE = re.compile(r'Interface (Ethernet\d+/\d+(?:/\d+)?) is (up|down \(([^)]*)\))')
+
+
+def compact_ports(ports):
+    """['Ethernet1/2', 'Ethernet1/3', 'Ethernet1/5'] -> 'Eth1/2-3, Eth1/5'"""
+    keyed = sorted({tuple(map(int, re.findall(r'\d+', p))) for p in ports})
+    out, run = [], []
+    for k in keyed + [None]:
+        if run and k and k[:-1] == run[-1][:-1] and k[-1] == run[-1][-1] + 1:
+            run.append(k)
+            continue
+        if run:
+            a, b = run[0], run[-1]
+            out.append('Eth' + '/'.join(map(str, a)) + (f'-{b[-1]}' if b != a else ''))
+        run = [k] if k else []
+    return ', '.join(out)
+
+
+def unsupported_transceivers(records):
+    ports, state = [], {}
+    for rec in records:
+        u = UNSUP_RE.search(rec)
+        if u and u.group(1) not in ports:
+            ports.append(u.group(1))
+        st = PORT_STATE_RE.search(rec)
+        if st:
+            state[st.group(1)] = 'admin down' if (st.group(3) or '').startswith('Administratively') else st.group(2).split()[0]
+    if not ports:
+        return None
+    live = [p for p in ports if state.get(p) != 'admin down']
+    advice = (f"{len(ports)} port(s) report a transceiver the switch does not support: {compact_ports(ports)}. "
+              + (f"Not shut down: {compact_ports(live)}. " if live else 'All of them are administratively down. ')
+              + "Compare the optics with the Cisco transceiver compatibility matrix for this switch and NX-OS release "
+                "('show interface <port> transceiver details' shows the vendor and part number); unsupported optics "
+                'may not come up or may behave unpredictably, and Cisco TAC may not support those links.')
+    return {'theme': 'Unsupported transceivers', 'events': len(ports), 'codes': [], 'worst_severity': 3,
+            'pattern': True, 'advice': advice}
 
 
 # --- repeating patterns: a port that keeps losing its transceiver or its link -----------------------------------
@@ -822,6 +921,14 @@ PRIORITY_THEMES = {'Traffic storms'}     # shown first, like detected patterns: 
 NO_ACTION = re.compile(r'^\s*no (special )?action is required', re.I)
 
 
+def _parse_fmt(text, ref):
+    """Back from _fmt ('Jan 16 14:56:05') to a datetime in the year of ref."""
+    try:
+        return datetime.strptime(f'{ref.year} {text}', '%Y %b %d %H:%M:%S')
+    except (TypeError, ValueError):
+        return ref - timedelta(days=1)
+
+
 def _fmt(ts):
     return ts.strftime('%b %d %H:%M:%S') if ts else None
 
@@ -852,7 +959,13 @@ def summarize(records, matches):
             g['first'] = min(g['first'] or ts, ts)
             g['last'] = max(g['last'] or ts, ts)
 
-    ordered = sorted(groups.values(), key=lambda g: (g['needs_review'], is_ok(g['code']), g['severity'], -g['count']))
+    bw = boot_window(records)
+    if bw:      # messages that all fall inside the boot are start-up noise: marked, sorted after the others
+        bs, be = bw[0], bw[1]
+        for g in groups.values():
+            g['boot'] = bool(g['first'] and g['last'] and g['first'] >= bs and g['last'] <= be)
+    ordered = sorted(groups.values(), key=lambda g: (g['needs_review'], is_ok(g['code']), g.get('boot', False),
+                                                     g['severity'], -g['count']))
 
     themes = []
     for name, rx, advice in THEMES:
@@ -861,6 +974,8 @@ def summarize(records, matches):
                and (g['code'] != 'KERNEL (problem)' or name == 'Kernel problems')
                and 'DISPUTE_' not in g['code']        # STP disputes get their own per-port theme below
                and not MAC_THEME_CODE_RE.search(g['code'])   # MAC moves / duplicate hosts: own theme below
+               and 'UNSUPPORTED_TRANSCEIVER' not in g['code']   # own theme below
+               and not g.get('boot')                         # start-up messages: the reload theme explains them
                and rx.search(g['code'] + ' ' + g['text'] + ' ' + g['explanation'])]
         if hit:
             themes.append({'theme': name, 'events': sum(g['count'] for g in hit),
@@ -883,6 +998,14 @@ def summarize(records, matches):
             themes.append({'theme': name, 'events': sum(f['count'] for f in ports.values()),
                            'codes': [], 'worst_severity': 3, 'advice': detail + '. ' + advice, 'pattern': True})
     outages = [o for o in pc_outages(records) if not o['config']]
+    boot_pcs = []
+    if bw:      # a port-channel that went down during the boot is not an outage of its own
+        boot_pcs = [o['port'] for o in outages if bw[0] <= _parse_fmt(o['start'], bw[0]) <= bw[1]]
+        outages = [o for o in outages if o['port'] not in boot_pcs]
+        themes.append(reload_theme(bw, boot_pcs))
+    ut = unsupported_transceivers(records)
+    if ut:
+        themes.append(ut)
     if outages:
         ports = list(dict.fromkeys(o['port'] for o in outages))
         detail = '; '.join(
@@ -916,6 +1039,8 @@ def summarize(records, matches):
     actions, seen = [], set()
     NO_ACTION_CODE = re.compile(r'IF_DOWN_ADMIN_DOWN$')
     for g in ordered:
+        if g.get('boot') and 'UNSUPPORTED_TRANSCEIVER' not in g['code']:
+            continue    # start-up messages: the reload theme says what to do
         if g['needs_review'] or not (g['action'] or '').strip() or NO_ACTION.match(g['action']) or g['action'] in seen:
             continue
         if g['code'].startswith('SYSTEM_MSG') or NO_ACTION_CODE.search(g['code']):
