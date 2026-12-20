@@ -265,6 +265,33 @@ def record_meta(record: str):
 # DAEMON-x-SYSTEM_MSG / KERN-x-SYSTEM_MSG carry messages of Linux daemons; the text decides meaning.
 CURATED = [
     {
+        'id': 'EVPN_DUP_HOST',
+        'pattern': re.compile(r'L2RIB_DUPLICATE_HOST_DURING_(?:LOCAL|REMOTE)_UPDATE'),
+        'explanation': 'VXLAN EVPN duplicate host detection: the same MAC was learned again and again in different '
+                       'places (local port and a remote VTEP, or two local ports) within a short time. L2RIB freezes '
+                       'such a MAC for a while so that the moves stop flooding BGP EVPN updates.',
+        'action': "Find where the MAC is learned ('show mac address-table address <mac>', 'show l2route evpn mac all') "
+                  'and why it moves: a loop, two active links to one host, or a VM/host moving back and forth.',
+    },
+    {
+        'id': 'HMM_DUP_IP',
+        'pattern': re.compile(r'\bhmm: \(\S+\) \[IPv[46]\] Detected a potential duplicate host'),
+        'severity': lambda r: 3,
+        'explanation': 'Host mobility manager (HMM) of the VXLAN EVPN fabric saw the same host IP address move '
+                       'between places too often and marked it as a possible duplicate. Repeated detections freeze '
+                       'the entry.',
+        'action': "Check 'show fabric forwarding ip local-host-db vrf <vrf>' (flag D = duplicate, DF = duplicate and "
+                  'frozen) and find the two hosts or the loop behind the address.',
+    },
+    {
+        'id': 'EVPN_MAC_FROZEN',
+        'pattern': re.compile(r'L2RIB_UNFREEZE_LIMIT_HIT_MAC_PERMANENTLY_FROZEN'),
+        'explanation': 'The MAC was frozen as a duplicate host too many times, so L2RIB now keeps it frozen '
+                       'permanently: the host behind it may be unreachable from other VTEPs until the entry is cleared.',
+        'action': "See 'show l2rib internal permanently-frozen-list'. Remove the cause of the moves first, then clear "
+                  'the frozen entry as described in the Cisco VXLAN configuration guide for your release.',
+    },
+    {
         'id': 'MCELOG_CORRECTED_THRESHOLD',
         'pattern': re.compile(r'corrected .*memory error count exceeded threshold', re.I),
         'explanation': 'The Linux mcelog daemon on the switch reports corrected (ECC) memory errors '
@@ -450,16 +477,111 @@ def classify_ios(record: str):
                          'explanation': expl, 'action': ''}]}
 
 
-def classify_nocode(record: str):
-    """A daemon printed text without a message code: do not force a catalog match on it."""
+def classify_nocode(record: str, force: bool = False):
+    """A daemon printed text without a message code: do not force a catalog match on it.
+    force: the paste also holds coded syslog lines, so an uncoded line is context, never a catalog match."""
     ts, _ = record_meta(record)
-    if not ts or NOCODE_RE.search(record):
+    if (not ts and not force) or NOCODE_RE.search(record) or any(c['pattern'].search(record) for c in CURATED):
         return None
     entry = {'code': 'NO CODE (daemon text)', 'severity': 6, 'message': '', 'source': 'curated', 'score': 1.0,
              'explanation': 'A process printed this text without an NX-OS message code, so it is not in the Cisco '
                             'System Messages Reference. Usually informational; read the text itself.',
              'action': 'No action is required unless the text itself reports a failure.'}
     return {'method': 'nocode', 'confidence': 1.0, 'needs_review': False, 'results': [entry]}
+
+
+# --- internal event-history ("show system internal <comp> event-history ..."): traces, not log messages -----------
+# "2026 Jan 30 14:21:16.212236: E_MTS_RX    [RSP] Opc:..." / "...: E_DEBUG    l2fm [24163]: l2fm_macdb_insert(...)"
+EVENT_HISTORY_RE = re.compile(r'^\d{4}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+:\s+(E_[A-Z_]+)(?:\s+(\w+)\s+\[\d+\]:)?')
+
+
+def split_event_history(records):
+    """Take the internal event-history entries out of the records; return (other records, note or None)."""
+    keep, kinds, comps, days = [], {}, {}, set()
+    for rec in records:
+        m = EVENT_HISTORY_RE.match(rec)
+        if not m:
+            keep.append(rec)
+            continue
+        kinds[m.group(1)] = kinds.get(m.group(1), 0) + 1
+        if m.group(2):
+            comps[m.group(2)] = comps.get(m.group(2), 0) + 1
+        days.add(' '.join(rec.split()[:3]))
+    if not kinds:
+        return records, None
+    n = sum(kinds.values())
+    what = ', '.join(f'{k} {v}' for k, v in sorted(kinds.items(), key=lambda x: -x[1]))
+    comp = (' from ' + ', '.join(sorted(comps))) if comps else ''
+    when = sorted(days)
+    note = (f"{n} internal event-history entries{comp} ({what}; {when[0]}" + (f" \u2013 {when[-1]}" if len(when) > 1 else '')
+            + "): output of 'show system internal ... event-history', internal traces for Cisco TAC, not log messages. "
+              "They are not matched to the System Messages Reference and not counted in the summary.")
+    return keep, note
+
+
+# --- MAC moves: L2FM disables learning, EVPN L2RIB freezes duplicate hosts -----------------------------------------
+MAC_FLAP_RE = re.compile(r'L2FM_MAC_FLAP_DISABLE_LEARN: Disabling learning in vlan (\d+)')
+DUP_HOST_RE = re.compile(r'L2RIB_DUPLICATE_HOST_DURING_(LOCAL|REMOTE)_UPDATE\w*: Detected duplicate host MAC '
+                         r'([0-9a-fA-F.]{14}) in topology:\s*(\d+)')
+HMM_DUP_RE = re.compile(r'\bhmm: \((\S+)\) \[IPv[46]\] Detected a potential duplicate host (\S+)')
+MAC_THEME_CODE_RE = re.compile(r'L2FM_MAC_FLAP|L2RIB_|HMM_DUP_IP')    # these go to the MAC moves theme only
+FROZEN_RE = re.compile(r'PERMANENTLY_FROZEN: .*?MAC ([0-9a-fA-F.]{14}) in topology:\s*(\d+)')
+
+
+def mac_moves(records):
+    vlans, dups, frozen, ips, times = {}, {}, [], {}, []
+    for rec in records:
+        f, d, z, h = MAC_FLAP_RE.search(rec), DUP_HOST_RE.search(rec), FROZEN_RE.search(rec), HMM_DUP_RE.search(rec)
+        if not (f or d or z or h):
+            continue
+        if h:
+            ips.setdefault(h.group(2), set()).add(h.group(1))
+        ts, _ = record_meta(rec)
+        if ts:
+            times.append(ts)
+        if f:
+            vlans[f.group(1)] = vlans.get(f.group(1), 0) + 1
+        if d:
+            dups.setdefault(d.group(2).lower(), set()).add(d.group(3))
+        if z:
+            frozen.append((z.group(1).lower(), z.group(2)))
+    if not (vlans or dups or frozen or ips):
+        return None
+    return {'vlans': vlans, 'dups': dups, 'frozen': frozen, 'ips': ips,
+            'first': _fmt(min(times)) if times else None, 'last': _fmt(max(times)) if times else None}
+
+
+def mac_move_theme(mm):
+    parts = []
+    if mm['vlans']:
+        v = sorted(mm['vlans'], key=int)
+        parts.append(f"MAC learning disabled {sum(mm['vlans'].values())} times in {len(v)} VLAN(s) "
+                     f"({', '.join(v[:10])}{', ...' if len(v) > 10 else ''}) because of too many MAC moves")
+    if mm['dups']:
+        tops = sorted({t for ts in mm['dups'].values() for t in ts}, key=int)
+        parts.append(f"{len(mm['dups'])} duplicate host MAC(s) in {len(tops)} EVPN topology(ies) "
+                     f"({', '.join(tops[:10])}{', ...' if len(tops) > 10 else ''})")
+    if mm['ips']:
+        vrfs = sorted({v for vs in mm['ips'].values() for v in vs})
+        parts.append(f"{len(mm['ips'])} possible duplicate host IP(s) in {len(vrfs)} VRF(s) "
+                     f"({', '.join(vrfs[:5])}{', ...' if len(vrfs) > 5 else ''})")
+    if mm['frozen']:
+        parts.append('permanently frozen: ' + ', '.join(f'{m} in topology {t}' for m, t in mm['frozen']))
+    macs = set(mm['dups']) | {m for m, _ in mm['frozen']}
+    vmware = [m for m in macs if m.startswith('0050.56')]
+    when = f" ({mm['first']} \u2013 {mm['last']})" if mm['first'] else ''
+    advice = ('; '.join(parts) + when + '. The same MACs were seen in different places again and again: usually a '
+              'loop, two active links toward one host, or hosts moving back and forth. ')
+    if vmware and len(vmware) * 2 >= len(macs):
+        advice += (f'{len(vmware)} of {len(macs)} MACs are VMware virtual NICs (0050.56xx): check the NIC teaming and '
+                   'vMotion activity on the ESXi hosts behind these ports. ')
+    advice += ("Check 'show mac address-table notification mac-move', where each MAC is learned "
+               "('show mac address-table address <mac>'), and for EVPN 'show l2rib internal permanently-frozen-list' "
+               "and 'show fabric forwarding ip local-host-db vrf <vrf>' (D = duplicate, DF = duplicate and frozen). "
+               "To stop a loop automatically, Cisco describes 'mac address-table loop-detect port-down' "
+               '(TAC note 213906, Nexus 9000 MAC move troubleshooting).')
+    return {'theme': 'MAC moves / duplicate hosts', 'events': sum(mm['vlans'].values()) + len(mm['dups']) + len(mm['frozen']) + len(mm['ips']),
+            'codes': [], 'worst_severity': 2, 'pattern': True, 'advice': advice}
 
 
 # --- repeating patterns: a port that keeps losing its transceiver or its link -----------------------------------
@@ -738,6 +860,7 @@ def summarize(records, matches):
                and not ROUTINE_KERNEL_CODE.match(g['code'])
                and (g['code'] != 'KERNEL (problem)' or name == 'Kernel problems')
                and 'DISPUTE_' not in g['code']        # STP disputes get their own per-port theme below
+               and not MAC_THEME_CODE_RE.search(g['code'])   # MAC moves / duplicate hosts: own theme below
                and rx.search(g['code'] + ' ' + g['text'] + ' ' + g['explanation'])]
         if hit:
             themes.append({'theme': name, 'events': sum(g['count'] for g in hit),
@@ -785,6 +908,9 @@ def summarize(records, matches):
                        'sends: usually a one-way link, or the two ends disagree on the VLANs or STP mode of the '
                        "trunk. Check 'show spanning-tree inconsistentports', 'show spanning-tree interface "
                        f"{port} detail', and compare allowed VLANs, native VLAN and STP mode/priority on both ends.")})
+    mm = mac_moves(records)
+    if mm:
+        themes.append(mac_move_theme(mm))
     themes.sort(key=lambda t: (not t.get('pattern', False), t['worst_severity'], -t['events']))
 
     actions, seen = [], set()

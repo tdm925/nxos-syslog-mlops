@@ -473,6 +473,44 @@ W_ok = (all(_w_has(k) for k in ["community public", "globalEnforcePriv", "ntp au
         # the same findings when the file was saved on Windows (CRLF line ends)
         and _hy(_cf(_w_bad.replace('\n', '\r\n'))) == _w1)
 
+# X: a session paste with internal event-history (not log messages) and an EVPN MAC-move incident
+from summarize import split_event_history, mac_moves, mac_move_theme, apply_curated, summarize as _summ
+_x_raw = """LEAF-TEST-01# show logging logfile | include "Jan 16 14:5"
+2026 Jan 16 14:50:20.100 LEAF-TEST-01 %ETH_PORT_CHANNEL-5-PORT_DOWN: port-channel1: Ethernet1/10 is down
+2026 Jan 16 14:51:20.100 LEAF-TEST-01 %L2FM-2-L2FM_MAC_FLAP_DISABLE_LEARN: Disabling learning in vlan 2000 for 120s due to too many mac moves
+2026 Jan 16 14:51:29.916 LEAF-TEST-01 hmm: (TEST-VRF) [IPv4] Detected a potential duplicate host 192.0.2.34/32
+2026 Jan 16 14:51:38.472 LEAF-TEST-01 %L2RIB-2-L2RIB_DUPLICATE_HOST_DURING_LOCAL_UPDATE_VNI: Detected duplicate host MAC 0050.56aa.0001 in topology: 2000 du
+ring local update
+2026 Jan 16 14:51:40.000 LEAF-TEST-01 %L2RIB-2-L2RIB_DUPLICATE_HOST_DURING_REMOTE_UPDATE: Detected duplicate host MAC 0050.56aa.0002 in topology: 2001 during remote update
+2026 Jan 16 14:51:41.000 LEAF-TEST-01 %L2RIB-2-L2RIB_UNFREEZE_LIMIT_HIT_MAC_PERMANENTLY_FROZEN: Unfreeze limit (3) hit, MAC 0050.56aa.0001 in topology: 2000 is permanently frozen
+2026 Jan 16 14:52:03.000 LEAF-TEST-01 %OSPF-5-ADJCHANGE: ospf-1 [1234] Nbr 192.0.2.1 on Vlan10 went DOWN
+LEAF-TEST-01# show system internal l2fm event-history msgs
+
+2026 Jan 30 14:21:16.212236: E_MTS_RX    [RSP] Opc:MTS_OPC_L2FMC_CFG_DNLD_MAC_CFG(21549), Id:0X0151672D, Ret:SUCCESS
+    Src:0x00000102/376, Dst:0x00000101/1467, Flags:None
+    Payload:
+    0x0000:  00 00 00 00 00 00 00 00 00 00 00 00
+
+2026 Jan 30 14:21:16.210501: E_MTS_TX    [REQ] Opc:MTS_OPC_L2FMC_CFG_DNLD_MAC_CFG(21549), Id:0X6E0E128D, Ret:SUCCESS
+
+2026 Jan 30 14:22:03.364345: E_DEBUG    l2fm [24163]: l2fm_macdb_insert(9307): unexpected! entry 0050.56aa.0003 already exists in SW. skip HW install
+LEAF-TEST-01#"""
+_x_recs, _x_note = split_event_history(split_records(_x_raw, limit=5000))
+_x_coded = sum(1 for r in _x_recs if '%' in r) >= 3
+_x_m = [classify_nocode(r, force=_x_coded) or apply_curated(r, adjust_unknown_code(r, m.match(r))) for r in _x_recs]
+_x_sum = _summ(_x_recs, _x_m)
+_x_th = mac_move_theme(mac_moves(_x_recs))['advice']
+X_ok = (len(_x_recs) == 7 and _x_note and _x_note.startswith('3 internal event-history entries from l2fm')
+        and not any('E_MTS' in r or 'E_DEBUG' in r for r in _x_recs)
+        and _x_sum['headline'] == 'MAC moves / duplicate hosts'
+        and 'Routing adjacencies' in [t['theme'] for t in _x_sum['themes']]
+        and [t for t in _x_sum['themes'] if t['theme'] == 'Routing adjacencies'][0]['events'] == 1
+        and 'vlan' not in _x_th and '1 VLAN(s) (2000)' in _x_th and '2 duplicate host MAC(s)' in _x_th
+        and '1 possible duplicate host IP(s) in 1 VRF(s) (TEST-VRF)' in _x_th
+        and 'permanently frozen: 0050.56aa.0001 in topology 2000' in _x_th and 'VMware' in _x_th
+        and all(x['results'][0]['source'] == 'curated' for x in _x_m[2:6])
+        and _x_sum['needs_review'] == 0)
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -499,6 +537,7 @@ report = {
     'U_advisories_by_config': bool(U_ok),
     'V_config_not_log': bool(V_ok),
     'W_hardening_checks': bool(W_ok),
+    'X_event_history_mac_moves': bool(X_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

@@ -255,7 +255,7 @@
   function themeIcon(name) {
     var n = (name || '').toLowerCase();
     return n.indexOf('memory') >= 0 ? ICONS.memory : n.indexOf('power') >= 0 ? ICONS.power
-         : n.indexOf('interface') >= 0 || n.indexOf('flapping') >= 0 ? ICONS.link : n.indexOf('routing') >= 0 ? ICONS.routing
+         : n.indexOf('interface') >= 0 || n.indexOf('flapping') >= 0 || n.indexOf('mac moves') >= 0 ? ICONS.link : n.indexOf('routing') >= 0 ? ICONS.routing
          : n.indexOf('process') >= 0 ? ICONS.process : ICONS.other;
   }
 

@@ -21,7 +21,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
-from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, classify_ios, detect_platform, adjust_unknown_code, obfl_facts, obfl_notes, psirt_summary, neighbor_context, annotate_neighbors, is_running_config  # noqa: E402
+from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, classify_ios, detect_platform, adjust_unknown_code, obfl_facts, obfl_notes, psirt_summary, neighbor_context, annotate_neighbors, is_running_config, split_event_history, CODE_ANY_RE  # noqa: E402
 from matcher import split_line, normalize  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
 from advisories import upgrade_report, vkey  # noqa: E402
@@ -145,12 +145,15 @@ def _predict(req, model):
                                       '"Security advisories & config checks" page.'],
                             'disclaimer': ''}}
     out, lines, cache, skipped = [], [], {}, 0
-    platform = detect_platform(req['lines'])
-    for line in req['lines']:
+    records, eh_note = split_event_history(req['lines'])   # internal traces: a note, never catalog matches
+    # with real coded syslog lines present, a line without a code is context: it is not matched by similarity
+    coded = sum(1 for l in records if CODE_ANY_RE.search(l)) >= 3
+    platform = detect_platform(records)
+    for line in records:
         if platform == 'ios':
             r = classify_ios(line)                    # IOS / IOS-XE: own codes only, the catalog is NX-OS
         else:
-            r = classify_kernel(line) or classify_sysmsg(line) or classify_nocode(line)   # never matched against the Cisco catalog
+            r = classify_kernel(line) or classify_sysmsg(line) or classify_nocode(line, force=coded)   # never matched against the Cisco catalog
         if r is None:
             key = message_key(line)
             if key in cache:                                 # a repeat: reuse the match, keep only the best entry
@@ -184,6 +187,8 @@ def _predict(req, model):
         boots = req['facts'].get('boots')
         if boots and not (summary.get('period') or {}).get('first'):
             summary['period'] = {'first': boots['first'], 'last': boots['last'] + ' (OBFL boot history)'}
+    if eh_note:
+        summary.setdefault('notes', []).append(eh_note)
     if skipped:
         summary.setdefault('notes', []).append(f'Only the first {MAX_RECORDS} different messages were analysed; '
                                                f'{skipped} records with other messages were skipped. Paste a shorter fragment.')
