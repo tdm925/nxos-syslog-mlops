@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NX-OS security advisories &amp; config checks</title>
+<title>Ariadna · Security advisories &amp; config checks</title>
 <style>
   :root {
     --bg: #f2f6f5; --card: #fff; --text: #1d2430; --muted: #687385; --line: #dde2ea;
@@ -41,7 +41,7 @@
   label.plain { font-weight: 400; }
   ::placeholder { font-size: 12px; font-style: italic; color: #9aa3ad; opacity: 1; }
   .row.keyrow { margin-top: 10px; flex-wrap: nowrap; }
-  @media (max-width: 560px) { .row.keyrow { flex-wrap: wrap; } }
+  @media (max-width: 560px) { .row.keyrow { flex-wrap: wrap; } header { flex-wrap: wrap; } header .nav { margin-left: 0; } }
   .keyrow > label[for=key] { display: inline; margin: 0; white-space: nowrap; }
   .keyrow #key { flex: 1 1 auto; width: auto; min-width: 160px; max-width: 420px; }
   .keyrow .remember { white-space: nowrap; }
@@ -143,6 +143,9 @@
   .fb textarea { min-height: 60px; }
   .fb .fb-msg { margin-left: 8px; color: var(--muted); }
   #to-logs { background: #1f5fbf; } #to-logs:hover { background: #184c99; }
+  header .brand { font-size: 12px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; opacity: .8; margin-bottom: 1px; }
+  header .brand { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
+  header .platform { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 10px; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35); letter-spacing: .02em; text-transform: none; font-weight: 600; opacity: 1; }
 </style>
 </head>
 <body>
@@ -153,7 +156,7 @@
       <path d="M24 7 L38 12.5 V23 C38 31.5 32 38 24 41 C16 38 10 31.5 10 23 V12.5 Z" fill="#0f766e"/>
       <path d="M16.5 24 L21.5 29 L31.5 18.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
-    <div><h1>Security advisories &amp; config checks</h1><div class="tag">Nexus 9000 · running-config: which advisories apply · what an upgrade closes · basic config checks</div></div>
+    <div><div class="brand">Ariadna<span class="platform">Cisco Nexus 9000 · NX-OS</span></div><h1>Security advisories &amp; config checks</h1><div class="tag">running-config: which advisories apply · what an upgrade closes · basic config checks</div></div>
     <div class="nav"><a href="./">Log explainer →</a></div>
   </header>
   <div class="row keyrow">

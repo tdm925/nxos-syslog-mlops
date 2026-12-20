@@ -1,6 +1,12 @@
-# nxos-syslog-mlops
+# Ariadna — nxos-syslog-mlops
 
 **Paste a Cisco Nexus log fragment, get what it means and what to do.**
+
+> **Why "Ariadna".** In the Greek myth, Ariadne gave Theseus a thread to find his way out of the
+> Labyrinth. This tool does the same for a network engineer: it is a thread through thousands of log
+> lines to the cause, and through dozens of security advisories to the ones that really apply.
+> *Ariadna* is the spelling used in Russian, Spanish and Polish; the team that uses the tool speaks
+> Russian. The name is not tied to NX-OS, so it can stay if other platforms (IOS-XE) are added later.
 A small production ML service for a network support team: it matches NX-OS syslog lines to the
 Cisco System Messages Reference, decodes Linux kernel machine-check errors from OBFL stack traces
 and console output, links messages to known Cisco bugs for the device's NX-OS version and summarises
