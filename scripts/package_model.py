@@ -42,14 +42,18 @@ if not bugs_kb.exists():
              '  aws s3 cp s3://nxos-syslog-data-220147487199/bugs/nxos-bugs-kb.json data/nxos-bugs-kb.json')
 bugs_sha256 = hashlib.sha256(bugs_kb.read_bytes()).hexdigest()
 psirt = ROOT / 'data/psirt.json'          # optional: Cisco security advisories, fetched by scripts/fetch_psirt.py
+docs_index = ROOT / 'data/docs_index.json.gz'   # optional: Cisco guides index, built by scripts/build_docs_index.py
+docs_sha256 = hashlib.sha256(docs_index.read_bytes()).hexdigest() if docs_index.exists() else 'none'
 psirt_sha256 = hashlib.sha256(psirt.read_bytes()).hexdigest() if psirt.exists() else 'none'
 rows = json.loads(dataset.read_text(encoding='utf-8'))
 
-MODEL_INPUTS = ['src/matcher.py', 'src/summarize.py', 'src/bugs.py', 'src/advisories.py', 'inference/inference.py']
+MODEL_INPUTS = ['src/matcher.py', 'src/summarize.py', 'src/bugs.py', 'src/advisories.py', 'src/docs.py',
+                'inference/inference.py']
 if args.version == 'auto':
     h = hashlib.sha256(data_sha256.encode())
     h.update(bugs_sha256.encode())
     h.update(psirt_sha256.encode())
+    h.update(docs_sha256.encode())
     for f in MODEL_INPUTS:  # normalise line endings: Windows checkout and Linux CI must agree
         h.update((ROOT / f).read_bytes().replace(b'\r\n', b'\n'))
     args.version = 'c-' + h.hexdigest()[:10]
@@ -79,7 +83,8 @@ if (report['A_exact_code_top1'] < 0.99 or report['B_no_code_top1'] < args.min_to
             or not report.get('V_config_not_log', False)
             or not report.get('W_hardening_checks', False)
             or not report.get('X_event_history_mac_moves', False)
-            or not report.get('Y_reload_unsupported_optics', False)):
+            or not report.get('Y_reload_unsupported_optics', False)
+            or (docs_index.exists() and not report.get('Z_docs_index'))):
     sys.exit(f'Evaluation gate FAILED: {report}')
 subprocess.run([sys.executable, 'src/evaluate_bugs.py'], cwd=ROOT, check=True)
 bug_report = json.loads((ROOT / 'data/eval_bugs.json').read_text())
@@ -99,14 +104,18 @@ shutil.copy(ROOT / 'src/matcher.py', build / 'model/code')
 shutil.copy(ROOT / 'src/summarize.py', build / 'model/code')
 shutil.copy(ROOT / 'src/bugs.py', build / 'model/code')
 shutil.copy(ROOT / 'src/advisories.py', build / 'model/code')
+shutil.copy(ROOT / 'src/docs.py', build / 'model/code')
 shutil.copy(bugs_kb, build / 'model/bugs.json')
 if psirt.exists():
     shutil.copy(psirt, build / 'model/psirt.json')
+if docs_index.exists():
+    shutil.copy(docs_index, build / 'model/docs_index.json.gz')
 (build / 'model/model_meta.json').write_text(json.dumps({
     'version': args.version,
     'data': {'file': 'nxos_syslog.json', 'sha256': data_sha256, 'rows': len(rows)},
     'bugs': {'file': 'bugs/nxos-bugs-kb.json', 'sha256': bugs_sha256, 'n': bug_report['bugs_in_kb']},
     'psirt': {'file': 'psirt/psirt.json', 'sha256': psirt_sha256},
+    'docs': {'file': 'docs/docs_index.json.gz', 'sha256': docs_sha256},
     'eval': report, 'eval_bugs': {k: v for k, v in bug_report.items() if k != 'G2_details'}}, indent=1))
 # Deterministic archive (fixed mtimes/owners, gzip header without timestamp): the same inputs give
 # the same bytes, so Terraform sees no change and does not redeploy the endpoint.
@@ -117,7 +126,9 @@ def _reset(ti):
 buf = io.BytesIO()
 with tarfile.open(fileobj=buf, mode='w', format=tarfile.PAX_FORMAT) as tar:
     for p in sorted(x for x in (build / 'model').rglob('*') if x.is_file()):
-        data = p.read_bytes().replace(b'\r\n', b'\n')
+        data = p.read_bytes()
+        if p.suffix != '.gz':        # text files: LF everywhere; the gzip index is binary
+            data = data.replace(b'\r\n', b'\n')
         ti = _reset(tarfile.TarInfo(str(p.relative_to(build / 'model')).replace('\\', '/')))
         ti.size = len(data)
         tar.addfile(ti, io.BytesIO(data))

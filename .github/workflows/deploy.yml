@@ -33,6 +33,7 @@ env:
   DATA_URI: s3://nxos-syslog-data-220147487199/nxos_syslog.json
   BUGS_URI: s3://nxos-syslog-data-220147487199/bugs/nxos-bugs-kb.json
   PSIRT_URI: s3://nxos-syslog-data-220147487199/psirt/psirt.json
+  DOCS_URI: s3://nxos-syslog-data-220147487199/docs/docs_index.json.gz
 
 jobs:
   deploy:
@@ -61,6 +62,7 @@ jobs:
           aws s3 cp "$DATA_URI" data/nxos_syslog.json --only-show-errors
           aws s3 cp "$BUGS_URI" data/nxos-bugs-kb.json --only-show-errors
           aws s3 cp "$PSIRT_URI" data/psirt.json --only-show-errors || echo "No PSIRT file yet: building without security advisories"
+          aws s3 cp "$DOCS_URI" data/docs_index.json.gz --only-show-errors || echo "No docs index yet: building without Cisco guide references"
 
       - name: Refresh Cisco security advisories (PSIRT openVuln API)
         # skipped when the Cisco API secrets are not set; on any error the build goes on with the file from S3

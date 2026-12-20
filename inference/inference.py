@@ -22,6 +22,7 @@ import time
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
 from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, classify_ios, detect_platform, adjust_unknown_code, obfl_facts, obfl_notes, psirt_summary, neighbor_context, annotate_neighbors, is_running_config, split_event_history, CODE_ANY_RE  # noqa: E402
+from docs import DocsIndex  # noqa: E402
 from matcher import split_line, normalize  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
 from advisories import upgrade_report, vkey  # noqa: E402
@@ -43,7 +44,9 @@ def model_fn(model_dir):
     bugs = BugMatcher.load(bugs_path) if os.path.exists(bugs_path) else None
     psirt_path = os.path.join(model_dir, 'psirt.json')
     psirt = json.load(open(psirt_path)) if os.path.exists(psirt_path) else None
-    return {'matcher': Matcher(catalog), 'bugs': bugs, 'meta': meta, 'psirt': psirt}
+    docs_path = os.path.join(model_dir, 'docs_index.json.gz')     # Cisco guides 9.3/10.2/10.6 (private index)
+    docs = DocsIndex(docs_path) if os.path.exists(docs_path) else None
+    return {'matcher': Matcher(catalog), 'bugs': bugs, 'meta': meta, 'psirt': psirt, 'docs': docs}
 
 
 def input_fn(body, content_type):
@@ -226,8 +229,35 @@ def _predict(req, model):
     ps = psirt_summary(model.get('psirt'), req['version'])
     if ps:
         summary['psirt'] = ps
+    if model.get('docs') is not None:
+        theme_docs(model['docs'], summary, req['version'])
     return {'model_version': model['meta'].get('version', 'dev'), 'results': out, 'summary': summary,
             'device': {'version': req['version'] or None, 'model': req['model'] or None}}
+
+
+THEME_GUIDES = [   # theme name words -> guides where that topic is explained
+    (re.compile(r'mac move|duplicate host|vxlan|nve|evpn', re.I), ('VXLAN', 'Layer 2', 'System Management')),
+    (re.compile(r'reload|panic|watchdog|process|crash|memory', re.I), ('Troubleshooting', 'High Availability', 'System Management')),
+    (re.compile(r'transceiver|interface|optic|port-channel|flap|link', re.I), ('Interfaces', 'Troubleshooting')),
+    (re.compile(r'login|aaa|ntp|snmp|time|ssh|acl|copp', re.I), ('Security', 'System Management')),
+    (re.compile(r'stp|spanning|vlan|storm|loop', re.I), ('Layer 2', 'Interfaces', 'Troubleshooting')),
+    (re.compile(r'power|fan|temperature|module|hardware', re.I), ('Troubleshooting', 'System Management')),
+]
+
+
+def theme_docs(docs, summary, version, per_theme=2):
+    """Pages of the Cisco guides (release train of the version) that explain each theme; no page twice."""
+    groups = {g['code']: g for g in summary.get('groups') or []}
+    used = set()
+    for t in summary.get('themes') or []:
+        expl = ' '.join((groups.get(c) or {}).get('explanation', '') for c in (t.get('codes') or [])[:3])
+        query = ' '.join([t['theme'], t.get('advice', '')[:600], ' '.join((t.get('codes') or [])[:3]), expl])
+        prefer = next((g for rx, g in THEME_GUIDES if rx.search(t['theme'])), ())
+        found = docs.search(query, version, k=per_theme, exclude=used, prefer=prefer)
+        for d in found:
+            used.add((d['guide'], d['section'] or d['page']))
+        if found:
+            t['docs'] = found
 
 
 def related_bugs(bm, results, version, model, top=8):

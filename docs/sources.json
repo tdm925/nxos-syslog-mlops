@@ -1,0 +1,170 @@
+[
+ {
+  "release": "102x",
+  "guide": "Troubleshooting",
+  "title": "Cisco Nexus 9000 Series NX-OS Troubleshooting Guide, Release 10.2(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/Troubleshooting/cisco-nexus-9000-series-nx-os-troubleshooting-guide-release-102x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/Troubleshooting/cisco-nexus-9000-series-nx-os-troubleshooting-guide-release-102x.pdf"
+ },
+ {
+  "release": "102x",
+  "guide": "Security",
+  "title": "Cisco Nexus 9000 Series NX-OS Security Configuration Guide, Release 10.2(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/configuration/Security/cisco-nexus-9000-nx-os-security-configuration-guide-102x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/configuration/Security/cisco-nexus-9000-nx-os-security-configuration-guide-102x.pdf"
+ },
+ {
+  "release": "102x",
+  "guide": "High Availability",
+  "title": "Cisco Nexus 9000 Series NX-OS High Availability and Redundancy Guide, Release 10.2x",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/configuration/high-availability-and-redundancy/cisco-nexus-9000-series-nx-os-high-availability-and-redundancy-guide-release-102x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/configuration/high-availability-and-redundancy/cisco-nexus-9000-series-nx-os-high-availability-and-redundancy-guide-release-102x.pdf"
+ },
+ {
+  "release": "102x",
+  "guide": "Interfaces",
+  "title": "Cisco Nexus 9000 NX-OS Interfaces Configuration Guide, Release 10.2(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/configuration/interfaces/cisco-nexus-9000-nx-os-interfaces-configuration-guide-102x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/configuration/interfaces/cisco-nexus-9000-nx-os-interfaces-configuration-guide-102x.pdf"
+ },
+ {
+  "release": "102x",
+  "guide": "Layer 2",
+  "title": "Cisco Nexus 9000 Series NX-OS Layer 2 Switching Configuration Guide, Release 10.2(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/configuration/layer-2-switching/cisco-nexus-9000-nx-os-layer-2-switching-configuration-guide-102x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/configuration/layer-2-switching/cisco-nexus-9000-nx-os-layer-2-switching-configuration-guide-102x.pdf"
+ },
+ {
+  "release": "102x",
+  "guide": "System Management",
+  "title": "Cisco Nexus 9000 Series NX-OS System Management Configuration Guide, Release 10.2(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/configuration/system-management/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-102x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/configuration/system-management/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-102x.pdf"
+ },
+ {
+  "release": "102x",
+  "guide": "VXLAN",
+  "title": "Cisco Nexus 9000 Series NX-OS VXLAN Configuration Guide, Release 10.2(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/configuration/vxlan/cisco-nexus-9000-series-nx-os-vxlan-configuration-guide-release-102x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/configuration/vxlan/cisco-nexus-9000-series-nx-os-vxlan-configuration-guide-release-102x.pdf"
+ },
+ {
+  "release": "102x",
+  "guide": "Upgrade",
+  "title": "Cisco Nexus 9000 Series NX-OS Software Upgrade and Downgrade Guide, Release 10.2(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/upgrade/b-cisco-nexus-9000-nx-os-software-upgrade-downgrade-guide-102x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/102x/upgrade/b-cisco-nexus-9000-nx-os-software-upgrade-downgrade-guide-102x.pdf"
+ },
+ {
+  "release": "106x",
+  "guide": "High Availability",
+  "title": "Cisco Nexus 9000 Series NX-OS High Availability and Redundancy Guide, Release 10.6(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/high-availability/cisco-nexus-9000-series-nx-os-high-availability-and-redundancy-guide-106x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/high-availability/cisco-nexus-9000-series-nx-os-high-availability-and-redundancy-guide-106x.pdf"
+ },
+ {
+  "release": "106x",
+  "guide": "Interfaces",
+  "title": "Cisco Nexus 9000 Series NX-OS Interfaces Configuration Guide, Release 10.6(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-106x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-106x.pdf"
+ },
+ {
+  "release": "106x",
+  "guide": "Layer 2",
+  "title": "Cisco Nexus 9000 Series NX-OS Layer 2 Switching Configuration Guide, Release 10.6(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/layer-2-switching/cisco-nexus-9000-series-nx-os-layer-2-switching-configuration-guide-106x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/layer-2-switching/cisco-nexus-9000-series-nx-os-layer-2-switching-configuration-guide-106x.pdf"
+ },
+ {
+  "release": "106x",
+  "guide": "Security",
+  "title": "Cisco Nexus 9000 Series NX-OS Security Configuration Guide, Release 10.6(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x.pdf"
+ },
+ {
+  "release": "106x",
+  "guide": "Troubleshooting",
+  "title": "Cisco Nexus 9000 Series NX-OS Troubleshooting Guide, Release 10.6(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/troubleshooting/cisco-nexus-9000-series-nx-os-troubleshooting-guide-106x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/troubleshooting/cisco-nexus-9000-series-nx-os-troubleshooting-guide-106x.pdf"
+ },
+ {
+  "release": "106x",
+  "guide": "VXLAN",
+  "title": "Cisco Nexus 9000 Series NX-OS VXLAN Configuration Guide, Release 10.6(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/vxlan/cisco-nexus-9000-series-nx-os-vxlan-configuration-guide-release-106x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/vxlan/cisco-nexus-9000-series-nx-os-vxlan-configuration-guide-release-106x.pdf"
+ },
+ {
+  "release": "106x",
+  "guide": "Upgrade",
+  "title": "Cisco Nexus 9000 Series NX-OS Software Upgrade and Downgrade Guide, Release 10.6(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/upgrade/cisco-nexus-9000-series-nx-os-software-upgrade-and-downgrade-guide-106x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/upgrade/cisco-nexus-9000-series-nx-os-software-upgrade-and-downgrade-guide-106x.pdf"
+ },
+ {
+  "release": "106x",
+  "guide": "System Management",
+  "title": "Cisco Nexus 9000 Series NX-OS System Management Configuration Guide, Release 10.6(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x.pdf"
+ },
+ {
+  "release": "93x",
+  "guide": "High Availability",
+  "title": "Cisco Nexus 9000 Series NX-OS High Availability and Redundancy Guide, Release 9.3(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/high-availability-and-redundancy/configuration/guide/b-cisco-nexus-9000-nx-os-High-availability-and-redundancy-guide-93x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/high-availability-and-redundancy/configuration/guide/b-cisco-nexus-9000-nx-os-High-availability-and-redundancy-guide-93x.pdf"
+ },
+ {
+  "release": "93x",
+  "guide": "Interfaces",
+  "title": "Cisco Nexus 9000 Series NX-OS Interfaces Configuration Guide, Release 9.3(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/interfaces/configuration/guide/b-cisco-nexus-9000-nx-os-interfaces-configuration-guide-93x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/interfaces/configuration/guide/b-cisco-nexus-9000-nx-os-interfaces-configuration-guide-93x.pdf"
+ },
+ {
+  "release": "93x",
+  "guide": "Layer 2",
+  "title": "Cisco Nexus 9000 Series NX-OS Layer 2 Switching Configuration Guide, Release 9.3(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/layer-2-switching/configuration/guide/b-cisco-nexus-9000-nx-os-layer-2-switching-configuration-guide-93x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/layer-2-switching/configuration/guide/b-cisco-nexus-9000-nx-os-layer-2-switching-configuration-guide-93x.pdf"
+ },
+ {
+  "release": "93x",
+  "guide": "Security",
+  "title": "Cisco Nexus 9000 Series NX-OS Security Configuration Guide, Release 9.3(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/security/configuration/guide/b-cisco-nexus-9000-nx-os-security-configuration-guide-93x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/security/configuration/guide/b-cisco-nexus-9000-nx-os-security-configuration-guide-93x.pdf"
+ },
+ {
+  "release": "93x",
+  "guide": "System Management",
+  "title": "Cisco Nexus 9000 Series NX-OS System Management Configuration Guide, Release 9.3(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/system-management/b-cisco-nexus-9000-series-nx-os-system-management-configuration-guide-93x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/system-management/b-cisco-nexus-9000-series-nx-os-system-management-configuration-guide-93x.pdf"
+ },
+ {
+  "release": "93x",
+  "guide": "Troubleshooting",
+  "title": "Cisco Nexus 9000 Series NX-OS Troubleshooting Guide, Release 9.3(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/troubleshooting/guide/b-cisco-nexus-9000-nx-os-troubleshooting-guide-93x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/troubleshooting/guide/b-cisco-nexus-9000-nx-os-troubleshooting-guide-93x.pdf"
+ },
+ {
+  "release": "93x",
+  "guide": "Upgrade",
+  "title": "Cisco Nexus 9000 Series NX-OS Software Upgrade and Downgrade Guide, Release 9.3(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/upgrade/guide/b-cisco-nexus-9000-nx-os-software-upgrade-downgrade-guide-93x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/upgrade/guide/b-cisco-nexus-9000-nx-os-software-upgrade-downgrade-guide-93x.pdf"
+ },
+ {
+  "release": "93x",
+  "guide": "VXLAN",
+  "title": "Cisco Nexus 9000 Series NX-OS VXLAN Configuration Guide, Release 9.3(x)",
+  "html": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/vxlan/configuration/guide/b-cisco-nexus-9000-series-nx-os-vxlan-configuration-guide-93x.html",
+  "pdf": "https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/93x/vxlan/configuration/guide/b-cisco-nexus-9000-series-nx-os-vxlan-configuration-guide-93x.pdf"
+ }
+]

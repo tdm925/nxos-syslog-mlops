@@ -14,3 +14,6 @@ data/bst-check.csv
 
 # feedback from the pages (synced from S3 for scripts/feedback_report.py): may hold customer details
 feedback/
+
+# Cisco guides index (scripts/build_docs_index.py): Cisco text, private bucket only
+data/docs_index.json.gz

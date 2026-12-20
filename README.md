@@ -75,6 +75,7 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | V | a `show running-config` pasted on the log page is recognised as a configuration (pointed to the upgrade page) instead of 600 lines matched as log messages; logs with CDP tables are not taken for a config | pass |
 | W | hardening checks from Cisco's NX-OS security guides (SNMP ACL and encryption, NTP authentication, remote logging, AAA accounting and fallback, CoPP, SSH key size, ICMP redirects) and L2 VNIs without a VLAN: all found in a bad config, none in a good one | pass |
 | X | a whole SSH session pasted: `show system internal l2fm event-history` traces (E_DEBUG, E_MTS) are set aside as a note, never matched to the catalog; uncoded lines are not matched by similarity when coded syslog lines are present; an EVPN MAC-move incident (L2FM learning disabled, L2RIB duplicate host, permanently frozen MAC, HMM duplicate host IP) becomes one theme with VLANs, MACs, VRFs | pass |
+| Z | Cisco guide references (only when `data/docs_index.json.gz` is present): the release train follows the NX-OS version (9.3 → 9.3(x) guides, 10.2 → 10.2(x), 10.6 → 10.6(x)); the 10.6 MAC-move query finds the "permanent freeze" section; a vPC query finds the Interfaces guide; snippets ≤ 250 characters, links only to cisco.com | pass |
 | Y | a switch that reloaded: the boot sequence (configuration restore, vdc online, System ready) becomes one 'Switch reload' theme with reset-reason / NVRAM advice; port-channels, power supplies and adjacencies coming up during the boot are not reported as faults; unsupported transceivers are listed with the ports that are not shut down | pass |
 
 Related bugs (`src/evaluate_bugs.py`), same gate:
@@ -87,7 +88,7 @@ Related bugs (`src/evaluate_bugs.py`), same gate:
 | G4 | platform filter: other platforms hidden, the right Nexus 9300 families shown | all correct |
 | G5 | a WATCHDOG HIT panic on 9.3(9) finds CSCwd53591 (silent reload due to watchdog timeout, fixed in 9.3(13)) | pass |
 
-Tests H–Y each come from a real fragment from work that the earlier tests did not catch
+Tests H–Z each come from a real fragment from work that the earlier tests did not catch
 (memory-error cases, OBFL panic records, a boot console log, an STP dispute storm, a Catalyst log,
 a port-channel outage between two Nexus switches and a Catalyst, ten running-configs of core,
 border-gateway and leaf switches). Every fix is pinned by
@@ -125,6 +126,9 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 | `src/matcher.py` | the model |
 | `src/summarize.py` | splits a pasted fragment into records (wrapped, glued, CLI prompts, kernel lines), curated rules (mcelog, machine-check decode, status messages), rule-based summary |
 | `src/advisories.py` | which security advisories apply to a switch, from its configuration: one rule per advisory, from its "Vulnerable Products" section; configuration findings |
+| `src/docs.py` | Cisco guide references per summary theme: TF-IDF over the pages of 8 NX-OS guides per release train (9.3/10.2/10.6), theme → preferred guides, returns guide, section, page, link and a 1–2 sentence snippet |
+| `scripts/build_docs_index.py` | downloads the guides listed in `docs/sources.json` from cisco.com, splits them into pages, writes `data/docs_index.json.gz` (private bucket, not in git) |
+| `docs/sources.json` | list of the guides used (titles and cisco.com links only) |
 | `src/bugs.py` | related Cisco bugs: exact code + TF-IDF on bug text, NX-OS version status, platform filter |
 | `src/evaluate.py` | test set + metrics A–L -> `data/eval_report.json` |
 | `src/evaluate_bugs.py` | bug tests G1–G4 -> `data/eval_bugs.json` |
@@ -151,6 +155,9 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
    or in CI: `python scripts/fetch_psirt.py` runs locally (credentials from environment variables or a prompt) and
    writes `data/psirt.json`, which is uploaded to `s3://…/psirt/psirt.json`. Without that file the build still works
    and the page shows no advisories.
+   Cisco guide index: `python scripts/build_docs_index.py` runs locally and the result is uploaded to
+   `s3://…/docs/docs_index.json.gz`. The guide text stays in the private bucket and inside the model archive;
+   the repo has only the list of guides and links. Without the file the page shows no guide references.
    CI refreshes the advisories every Monday (schedule in `deploy.yml`) with the credentials stored as GitHub Actions
    secrets `CISCO_CLIENT_ID` / `CISCO_CLIENT_SECRET`. An unchanged file keeps the model archive byte-identical, so
    the endpoint is only redeployed when Cisco published something new.
@@ -262,6 +269,9 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 - Wall time of kernel machine-check events is UTC (from the `TIME` field); NX-OS syslog time is the
   device's local time.
 - A wrapped continuation that happens to start with a date or `%CODE` is taken as a new record.
+- Guide references are found by word overlap (TF-IDF), not by meaning: a theme can get a page that mentions the
+  same words but is not the best one, and a theme with no good match gets none (score below 0.20). Only 8 guides
+  per release train are indexed; the configuration guides of other features (routing, multicast, QoS) are not.
 - The summary is rule-based: it groups and labels, it does not reason about causes (an LLM step could).
 - Feedback: both pages end with "Was this answer right?". Only short fields are accepted (page, kind, item id,
   versions, a 500-character comment); the logs and configs themselves are never sent with it.

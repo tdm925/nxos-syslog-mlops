@@ -532,6 +532,10 @@ _y_raw = """LEAF-TEST-02# show logging logfile | include "Jan 16 14:5"
 2026 Jan 16 14:58:18.645 LEAF-TEST-02 %ETHPORT-5-IF_DOWN_NONE: Interface Ethernet1/25 is down (None)
 2026 Jan 16 14:59:08.771 LEAF-TEST-02 %ETHPORT-5-IF_UP: Interface port-channel1 is up in mode trunk
 2026 Jan 16 14:59:22.493 LEAF-TEST-02 %OSPF-5-ADJCHANGE:  ospf-UNDERLAY [24613]  Nbr 192.0.2.48 on Vlan3600 went FULL
+2026 Jan 16 14:55:57.971 LEAF-TEST-02 %CARDCLIENT-2-FPGA_BOOT_PRIMARY: IOFPGA booted from Primary
+2026 Jan 16 14:55:58.136 LEAF-TEST-02 %IM-5-IM_INTF_STATE: mgmt0 is DOWN in vdc 1
+2026 Jan 16 14:56:38.333 LEAF-TEST-02 %NVE-5-NVE_INTF_STATE:    nve1: NVE Interface state changed to up
+2026 Jan 16 14:58:24.834 LEAF-TEST-02 %VMAN-2-GUESTSHELL_ENABLED: The guest shell has been enabled.
 LEAF-TEST-02#"""
 _y_recs = split_records(_y_raw, limit=5000)
 _y_m = [classify_sysmsg(r) or classify_nocode(r, force=True) or apply_curated(r, adjust_unknown_code(r, m.match(r))) for r in _y_recs]
@@ -545,7 +549,30 @@ Y_ok = (_y_sum['headline'] == 'Switch reload'
         and not any(n.startswith('Port-channel') or n.startswith('Power') or n.startswith('Routing') for n in _y_names)
         and bool(_y_ut) and 'Eth1/2-3, Eth1/25' in _y_ut[0]['advice'] and 'Not shut down: Eth1/25.' in _y_ut[0]['advice']
         and [a['code'] for a in _y_sum['actions']] == ['ETHPORT-3-IF_UNSUPPORTED_TRANSCEIVER']
-        and all(g.get('boot') for g in _y_sum['groups']))
+        and all(g.get('boot') for g in _y_sum['groups'])
+        and _y_sum['needs_review'] == 0
+        and {g['code'] for g in _y_sum['groups'] if g['source'] == 'curated'} >= {
+            'CARDCLIENT-2-FPGA_BOOT_PRIMARY (FPGA_BOOT)', 'IM-5-IM_INTF_STATE (IF_STATE)',
+            'NVE-5-NVE_INTF_STATE (NVE_STATE)', 'VMAN-2-GUESTSHELL_ENABLED (GUESTSHELL)'})
+
+# Z: Cisco guides index (optional, private): the right release train and the right section come first
+import os as _os
+Z_ok = None
+if _os.path.exists('data/docs_index.json.gz'):
+    from docs import DocsIndex, release_for
+    _z = DocsIndex('data/docs_index.json.gz')
+    _q = 'MAC moves duplicate hosts permanently frozen MAC l2rib duplicate host topology clear'
+    _z106 = _z.search(_q, '10.6(4)')
+    _z93 = _z.search(_q, '9.3(9)')
+    _zvpc = _z.search('vpc peer-link failure keepalive secondary disables vpc ports', '9.3(9)')
+    Z_ok = (release_for('9.3(16)') == '93x' and release_for('10.2(5)') == '102x' and release_for('10.6(4)') == '106x'
+            and release_for('') == '93x'
+            and any('permanent freeze' in d['section'] for d in _z106)
+            and all('10.6' in d['book'] for d in _z106) and all('9.3' in d['book'] for d in _z93)
+            and any(d['guide'] == 'VXLAN' for d in _z93)
+            and any(d['guide'] == 'Interfaces' for d in _zvpc)
+            and all(d['snippet'] and len(d['snippet']) <= 250 and d['url'].startswith('https://www.cisco.com/')
+                    for d in _z106 + _z93 + _zvpc))
 
 report = {
     'catalog_entries': len(cat),
@@ -575,6 +602,7 @@ report = {
     'W_hardening_checks': bool(W_ok),
     'X_event_history_mac_moves': bool(X_ok),
     'Y_reload_unsupported_optics': bool(Y_ok),
+    'Z_docs_index': Z_ok,
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

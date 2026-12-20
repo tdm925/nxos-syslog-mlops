@@ -88,6 +88,10 @@
   .theme { margin-top: 12px; display: grid; grid-template-columns: 40px 1fr; gap: 0 12px; align-items: start; }
   .theme .ic { width: 40px; height: 40px; border-radius: 10px; background: #eaf1fb; display: grid; place-items: center; }
   .theme b { display: block; }
+  .tdocs { margin-top: 6px; font-size: 13px; }
+  .tdocs div { margin-top: 4px; }
+  .tdocs a { color: var(--accent); }
+  .tdocs .sn { display: block; color: var(--muted); font-size: 12px; }
   .acts { margin-top: 12px; }
   .tl { margin-top: 14px; }
   .tl svg { width: 100%; height: auto; display: block; }
@@ -368,9 +372,17 @@
         '<p class="hint">The configuration is handed over inside this browser tab only (session storage) and is not stored.</p></div>';
     }
     var period = s.period && s.period.first ? esc(s.period.first) + ' – ' + esc(s.period.last) : 'no timestamps';
+    function themeDocs(docs) {
+      if (!docs || !docs.length) return '';
+      return '<div class="tdocs">' + docs.map(function (d) {
+        var where = d.section ? d.section + (d.page ? ' (p. ' + d.page + ')' : '') : (d.page ? 'p. ' + d.page : '');
+        return '<div>Cisco docs: <a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(d.guide + ' ' + d.release) +
+          '</a> · ' + esc(where) + (d.snippet ? '<span class="sn">' + esc(d.snippet) + '</span>' : '') + '</div>';
+      }).join('') + '</div>';
+    }
     var themes = (s.themes || []).map(function (t) {
       return '<div class="theme"><div class="ic">' + themeIcon(t.theme) + '</div><div><b>' + esc(t.theme) + ': ' +
-        esc(t.events) + (t.events === 1 ? ' event' : ' events') + ', worst severity ' + esc(t.worst_severity) + '</b>' + esc(t.advice) + '</div></div>';
+        esc(t.events) + (t.events === 1 ? ' event' : ' events') + ', worst severity ' + esc(t.worst_severity) + '</b>' + esc(t.advice) + themeDocs(t.docs) + '</div></div>';
     }).join('') || '<div class="theme"><div class="ic">' + ICONS.other + '</div><div>' + (s.headline && /^Routine/.test(s.headline) ? 'Nothing to act on in this fragment.'
                                                                   : 'No known pattern across these messages.') + '</div></div>';
     var rows = (s.groups || []).map(function (g) {
