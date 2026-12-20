@@ -264,6 +264,38 @@ def record_meta(record: str):
 # --- generic wrappers that the Cisco reference does not document -------------------------------
 # DAEMON-x-SYSTEM_MSG / KERN-x-SYSTEM_MSG carry messages of Linux daemons; the text decides meaning.
 CURATED = [
+    # --- messages a Nexus 9000 prints (mostly at boot) that are not in the System Messages References used here ---
+    {
+        'id': 'FPGA_BOOT',
+        'pattern': re.compile(r'%CARDCLIENT-\d-(?:FPGA|MOD)_BOOT_\w+:.*booted from (\w+)', re.I),
+        'explanation': 'Start-up report of the card: which flash image an FPGA (IOFPGA, MIFPGA) or the BIOS was loaded '
+                       'from. "Primary" is the normal case.',
+        'action': 'No action when it says Primary. If it says Golden (the backup image), the primary image was not used: '
+                  "keep 'show version' and 'show module' and ask Cisco TAC.",
+    },
+    {
+        'id': 'GUESTSHELL',
+        'pattern': re.compile(r'%VMAN-\d-(?:ACTIVATION_STATE|GUESTSHELL_ENABLED|VIRT_INST_NOTICE|'
+                              r'PACKAGE_SIGNING_LEVEL_ON_INSTALL):', re.I),
+        'explanation': 'Virtual service manager (VMAN): the guest shell container (a Linux environment on the switch) '
+                       'was checked, activated or started. Normal at boot when guestshell is enabled.',
+        'action': 'No action is required unless the message reports a failure to activate.',
+    },
+    {
+        'id': 'IF_STATE',
+        'pattern': re.compile(r'%IM-\d-IM_INTF_STATE: (\S+) is (UP|DOWN)', re.I),
+        'explanation': 'Interface manager: the state of an interface changed (here usually mgmt0, the management port). '
+                       'At boot mgmt0 is reported DOWN first and UP when the link comes up.',
+        'action': 'If mgmt0 stays DOWN, check its cable and the management switch port; TACACS+/RADIUS and syslog over '
+                  'the management VRF do not work until it is UP.',
+    },
+    {
+        'id': 'NVE_STATE',
+        'pattern': re.compile(r'%NVE-\d-NVE_INTF_STATE:.*NVE Interface state changed to (\w+)', re.I),
+        'explanation': 'The VXLAN tunnel interface (nve) changed state. "up" at boot is normal; "down" stops VXLAN '
+                       'traffic to and from this VTEP.',
+        'action': "If it went down: 'show nve interface nve1 detail' (source-interface loopback state), 'show nve peers'.",
+    },
     {
         'id': 'EVPN_DUP_HOST',
         'pattern': re.compile(r'L2RIB_DUPLICATE_HOST_DURING_(?:LOCAL|REMOTE)_UPDATE'),
@@ -282,15 +314,18 @@ CURATED = [
                        'between places too often and marked it as a possible duplicate. Repeated detections freeze '
                        'the entry.',
         'action': "Check 'show fabric forwarding ip local-host-db vrf <vrf>' (flag D = duplicate, DF = duplicate and "
-                  'frozen) and find the two hosts or the loop behind the address.',
+                  'frozen) and find the two hosts or the loop behind the address. A permanently frozen IP is cleared with '
+                  "'clear fabric forwarding dup-host ip <address> vrf <vrf>' (documented in the NX-OS 10.6(x) VXLAN guide).",
     },
     {
         'id': 'EVPN_MAC_FROZEN',
         'pattern': re.compile(r'L2RIB_UNFREEZE_LIMIT_HIT_MAC_PERMANENTLY_FROZEN'),
         'explanation': 'The MAC was frozen as a duplicate host too many times, so L2RIB now keeps it frozen '
                        'permanently: the host behind it may be unreachable from other VTEPs until the entry is cleared.',
-        'action': "See 'show l2rib internal permanently-frozen-list'. Remove the cause of the moves first, then clear "
-                  'the frozen entry as described in the Cisco VXLAN configuration guide for your release.',
+        'action': "See 'show l2rib internal permanently-frozen-list'. The MAC stays in that list while both a local and "
+                  'a remote entry for it exist, so remove the duplicate (the second host or the loop) first. The NX-OS '
+                  '9.3(x) and 10.2(x) VXLAN guides give no command to clear the list (ask Cisco TAC if the entry '
+                  "stays); the 10.6(x) guide documents 'clear l2route evpn mac <mac> <topology> permanently-frozen-list'.",
     },
     {
         'id': 'MCELOG_CORRECTED_THRESHOLD',
@@ -576,8 +611,15 @@ def mac_move_theme(mm):
     if vmware and len(vmware) * 2 >= len(macs):
         advice += (f'{len(vmware)} of {len(macs)} MACs are VMware virtual NICs (0050.56xx): check the NIC teaming and '
                    'vMotion activity on the ESXi hosts behind these ports. ')
+    if mm['dups'] or mm['frozen'] or mm['ips']:
+        advice += ('In VXLAN EVPN, 5 moves of a host in 180 s (default) start a 30 s hold-down; after 3 hold-downs '
+                   'within 24 h a MAC is frozen permanently (an IP after 5), and it stays frozen while the duplicate '
+                   'exists (NX-OS 9.3(x) and 10.2(x) VXLAN configuration guides). Clearing a permanently frozen entry by '
+                   "command is documented only in the 10.6(x) guide: 'clear l2route evpn mac <mac> <topology> "
+                   "permanently-frozen-list' (MAC), 'clear fabric forwarding dup-host ip <address> vrf <vrf>' (IP). ")
     advice += ("Check 'show mac address-table notification mac-move', where each MAC is learned "
-               "('show mac address-table address <mac>'), and for EVPN 'show l2rib internal permanently-frozen-list' "
+               "('show mac address-table address <mac>', 'show l2route evpn mac all'), and for EVPN "
+               "'show l2rib internal permanently-frozen-list' "
                "and 'show fabric forwarding ip local-host-db vrf <vrf>' (D = duplicate, DF = duplicate and frozen). "
                "To stop a loop automatically, Cisco describes 'mac address-table loop-detect port-down' "
                '(TAC note 213906, Nexus 9000 MAC move troubleshooting).')
@@ -633,8 +675,9 @@ def reload_theme(bw, ports_down):
     advice = ('; '.join(steps) + f"; {before}. The switch reloaded or was power-cycled. Messages during the start-up "
               '(power supplies and fans found, port-channels created and down, modules online, adjacencies coming up) '
               'are part of the boot, not separate faults. Find the reason: '
-              "'show system reset-reason', 'show logging onboard' (reset reason, stack trace) and 'show version' "
-              "(last reset). The log file is not kept across a reload, but up to 100 messages of severity 0\u20132 from "
+              "'show system reset-reason' (last reset reasons with time, service and NX-OS version), 'show logging "
+              "onboard' (reset reason, stack trace), 'show cores' and 'show version' (NX-OS 9.3(x) troubleshooting "
+              "guide, 'Unrecoverable System Restarts'). The log file is not kept across a reload, but up to 100 messages of severity 0\u20132 from "
               "before it are kept in 'show logging nvram'. On a vPC peer, the peer-link and vPCs went down at the same time.")
     if ports_down:
         advice += f" Port-channels down during the boot (normal at start-up): {', '.join(ports_down)}."
