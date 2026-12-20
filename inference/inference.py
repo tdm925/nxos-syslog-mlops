@@ -21,7 +21,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(__file__))
 from matcher import Matcher  # noqa: E402
-from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, classify_ios, detect_platform, adjust_unknown_code, obfl_facts, obfl_notes, psirt_summary, neighbor_context, annotate_neighbors  # noqa: E402
+from summarize import split_records, apply_curated, summarize, is_ok, classify_kernel, is_routine_kernel, version_from_text, classify_nocode, classify_sysmsg, classify_ios, detect_platform, adjust_unknown_code, obfl_facts, obfl_notes, psirt_summary, neighbor_context, annotate_neighbors, is_running_config  # noqa: E402
 from matcher import split_line, normalize  # noqa: E402
 from bugs import BugMatcher  # noqa: E402
 from advisories import upgrade_report, vkey  # noqa: E402
@@ -115,8 +115,14 @@ def log_metrics(req, res, ms):
         else:
             results = res.get('results') or []
             bugs = (res.get('summary') or {}).get('bugs') or {}
-            m = {'mode': 'log', 'records': len(results),
+            # distinct messages: a line repeated 300 times is one message, not 300 (drift alarm uses these)
+            uniq = {}
+            for r in results:
+                k = message_key(r.get('input', ''))
+                uniq[k] = uniq.get(k, False) or bool(r.get('needs_review'))
+            m = {'mode': 'log', 'config': int((res.get('summary') or {}).get('kind') == 'config'), 'records': len(results),
                  'needs_review': sum(1 for r in results if r.get('needs_review')),
+                 'unique': len(uniq), 'unique_needs_review': sum(uniq.values()),
                  'bugs': len(bugs.get('items') or []), 'ios': int((res.get('summary') or {}).get('platform') == 'ios')}
         m.update(nxos_metrics=1, ms=round(ms, 1), model_version=res.get('model_version', ''))
         print(json.dumps(m, separators=(',', ':')), flush=True)
@@ -129,6 +135,15 @@ def _predict(req, model):
         rep = upgrade_report(model.get('psirt'), req['version'], req['target'], req['text'], req['model'])
         rep['targets'] = sorted((model.get('psirt') or {}).get('versions') or {}, key=lambda v: vkey(v) or (0,))
         return {'model_version': model['meta'].get('version', 'dev'), 'upgrade': rep}
+    if is_running_config(req['lines']):         # a config is not a log: matching its lines gives only noise
+        return {'model_version': model['meta'].get('version', 'dev'), 'results': [], 'device': {'version': None, 'model': None},
+                'summary': {'kind': 'config', 'headline': 'This is a switch configuration, not a log',
+                            'records': 0, 'recognized': 0, 'needs_review': 0, 'themes': [], 'groups': [], 'actions': [],
+                            'notes': ['The pasted text looks like "show running-config". This page explains log messages '
+                                      '(syslog, OBFL, kernel). To see which Cisco security advisories apply to this '
+                                      'configuration, what an upgrade closes and a few configuration checks, use the '
+                                      '"Security advisories & config checks" page.'],
+                            'disclaimer': ''}}
     out, lines, cache, skipped = [], [], {}, 0
     platform = detect_platform(req['lines'])
     for line in req['lines']:

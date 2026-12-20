@@ -128,7 +128,7 @@
       <rect x="6" y="36" width="8" height="4" rx="1" fill="#fff"/><rect x="16" y="36" width="24" height="4" rx="1" fill="#9dbbe8"/>
     </svg>
     <div><h1>NX-OS log explainer</h1><div class="tag">Nexus 9000 · syslog, OBFL and kernel logs · related Cisco bugs</div></div>
-    <div class="nav"><a href="upgrade">Upgrade &amp; security →</a></div>
+    <div class="nav"><a href="upgrade">Advisories &amp; config checks →</a></div>
   </header>
   <div class="row keyrow">
     <label for="key">API key</label>
@@ -172,7 +172,7 @@
     Linux kernel lines are not matched to the Cisco catalog: they are grouped by kernel level, machine-check errors are decoded.<br>
     Related bugs: Nexus 9000 NX-OS release notes 9.3, 10.2, 10.6 and manual checks in Cisco Bug Search Tool, Dec 2026.<br>
     Security advisories: Cisco PSIRT openVuln API (Cisco Software Checker), Nexus 9000.<br>
-    Upgrade planning and advisories by configuration: <a href="upgrade">Upgrade &amp; security</a>.<br>
+    Security advisories by configuration, upgrade planning, configuration checks: <a href="upgrade">Security advisories &amp; config checks</a>.<br>
     How it works: <a href="https://github.com/tdm925/nxos-syslog-mlops" target="_blank" rel="noopener">github.com/tdm925/nxos-syslog-mlops</a></footer>
 </main>
 
@@ -331,6 +331,12 @@
 
   function renderSummary(s, version, results) {
     if (!s) return '';
+    if (s.kind === 'config') {          // a running-config pasted here: send it to the upgrade page instead
+      return '<div class="card summary"><h2>' + esc(s.headline) + '</h2>' +
+        (s.notes || []).map(function (n) { return '<p>' + esc(n) + '</p>'; }).join('') +
+        '<p><button type="button" id="to-upgrade">Check it on Advisories &amp; config checks →</button></p>' +
+        '<p class="hint">The configuration is handed over inside this browser tab only (session storage) and is not stored.</p></div>';
+    }
     var period = s.period && s.period.first ? esc(s.period.first) + ' – ' + esc(s.period.last) : 'no timestamps';
     var themes = (s.themes || []).map(function (t) {
       return '<div class="theme"><div class="ic">' + themeIcon(t.theme) + '</div><div><b>' + esc(t.theme) + ': ' +
@@ -391,7 +397,7 @@
       if (b.id && codes.indexOf(b.id) === -1) codes.push(b.id);
     });
     resultsEl.innerHTML = renderSummary(data.summary, data.model_version, data.results) +
-      '<details class="lines"><summary>Details per record (' + (data.results || []).length + ')</summary>' + cards + '</details>' +
+      ((data.results || []).length ? '<details class="lines"><summary>Details per record (' + data.results.length + ')</summary>' + cards + '</details>' : '') +
       feedbackBox('log', data.model_version, (data.device || {}).version || pick('ver'), codes);
   }
 
@@ -490,6 +496,11 @@
       }, function () { msg.textContent = 'Not saved: network error.'; });
   }
   resultsEl.addEventListener('click', function (e) {
+    if (e.target.id === 'to-upgrade') {
+      try { sessionStorage.setItem('nxos-upgrade-cfg', linesEl.value); } catch (err) { /* storage blocked: open empty */ }
+      location.href = 'upgrade';
+      return;
+    }
     var box = e.target.closest && e.target.closest('.fb');
     if (!box) return;
     if (e.target.classList.contains('fb-yes')) sendFeedback(box, 'correct');

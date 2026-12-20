@@ -858,3 +858,23 @@ def psirt_summary(data, version, top=10):
             'note': 'Cisco Security Advisories from the PSIRT openVuln API (Cisco Software Checker) for this NX-OS '
                     'version on Nexus 9000. They apply to the version, not to the log; check each advisory for '
                     'the features it needs.'}
+
+
+# ---------- a running-config pasted into the log page ----------
+CONFIG_LINE_RE = re.compile(r'^(?:feature \S|interface \S|vlan \d|vrf context \S|router (?:bgp|ospf|isis)\b|'
+                            r'hostname \S|ip access-list \S|route-map \S|line (?:vty|console)|'
+                            r'\s+(?:switchport|vn-segment|ip address|description|no shutdown|mtu|vrf member|'
+                            r'channel-group|encapsulation|ip router|neighbor|address-family|route-target)\b)')
+LOG_LINE_RE = re.compile(r'%[A-Z0-9_]+-\d-[A-Z0-9_]+|^\s*<\d>\s*\[|^\d{4} \w{3} +\d+ \d\d:\d\d:\d\d|'
+                         r'^\w{3} +\d+ \d\d:\d\d:\d\d')
+
+
+def is_running_config(lines):
+    """True when the pasted text is mostly a 'show running-config', not log messages."""
+    lines = [l for l in lines if l.strip()]
+    if not lines:
+        return False
+    cfg = sum(1 for l in lines if CONFIG_LINE_RE.match(l))
+    log = sum(1 for l in lines if LOG_LINE_RE.search(l))
+    header = any(l.startswith('!Command: show running-config') for l in lines[:20])
+    return (header and log < len(lines) * 0.2) or (cfg >= 20 and cfg > 3 * log and cfg >= len(lines) * 0.3)

@@ -401,6 +401,17 @@ U_ok = D_ok and N2_ok and (_u['version'] == '9.3(9)' and _u['config_seen']
         and not _u_none['config_seen']
         and {i['status'] for i in _u_none['items'] if 'cdp' in i['id'] or 'bshacepe' in i['id']} == {'check'})
 
+# V: a running-config pasted into the log page is recognised (not matched line by line); logs are not
+from summarize import is_running_config
+_v_cfg = (['LEAF-TEST-01# show run', '', '!Command: show running-config', 'version 9.3(9) Bios:version 05.45',
+           'hostname LEAF-TEST-01', 'feature bgp', 'feature lldp'] +
+          sum([[f'interface Ethernet1/{i}', '  description * TEST *', '  mtu 9216', '  no shutdown'] for i in range(1, 12)], []))
+_v_log = ['2026 Dec 12 09:41:07 LEAF-TEST-01 %ETHPORT-5-IF_DOWN_LINK_FAILURE: Interface Ethernet1/49 is down (Link failure)'] * 30 + \
+         ['Device-ID          Local Intrfce  Hldtme Capability  Platform      Port ID',
+          'ACCESS-TEST-01     Eth1/2         150    S I s       C9300L-48T-4X Gig1/1/1']
+V_ok = (is_running_config(_v_cfg) and not is_running_config(_v_cfg[2:5] + _v_log)
+        and not is_running_config(_v_log) and not is_running_config([]))
+
 report = {
     'catalog_entries': len(cat),
     'A_exact_code_top1': round(A, 3),
@@ -425,6 +436,7 @@ report = {
     'S_neighbors_from_cdp': bool(S_ok),
     'T_port_channel_outage': bool(T_ok),
     'U_advisories_by_config': bool(U_ok),
+    'V_config_not_log': bool(V_ok),
 }
 print(json.dumps(report, indent=1))
 json.dump(report, open('data/eval_report.json', 'w'), indent=1)

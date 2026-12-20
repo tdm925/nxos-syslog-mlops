@@ -66,6 +66,7 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | S | `show cdp neighbors` + `show port-channel summary` pasted with the log → per-port themes name the members and the neighbour behind them | pass |
 | T | a port-channel that lost all members is a theme (how long, which members, why); an outage after a config change is not | pass |
 | U | upgrade page: advisories sorted by the pasted configuration (feature needed / any configuration / check / not applicable), what the target release closes; an L3VNI with no VLAN (a `vn-segment` typo) is found; a draft rule is read from the CLI check in an advisory page; advisories listed only for the target release are shown as new with the upgrade | pass |
+| V | a `show running-config` pasted on the log page is recognised as a configuration (pointed to the upgrade page) instead of 600 lines matched as log messages; logs with CDP tables are not taken for a config | pass |
 
 Related bugs (`src/evaluate_bugs.py`), same gate:
 
@@ -77,7 +78,7 @@ Related bugs (`src/evaluate_bugs.py`), same gate:
 | G4 | platform filter: other platforms hidden, the right Nexus 9300 families shown | all correct |
 | G5 | a WATCHDOG HIT panic on 9.3(9) finds CSCwd53591 (silent reload due to watchdog timeout, fixed in 9.3(13)) | pass |
 
-Tests H–U each come from a real fragment from work that the earlier tests did not catch
+Tests H–V each come from a real fragment from work that the earlier tests did not catch
 (memory-error cases, OBFL panic records, a boot console log, an STP dispute storm, a Catalyst log,
 a port-channel outage between two Nexus switches and a Catalyst, ten running-configs of core,
 border-gateway and leaf switches). Every fix is pinned by
@@ -122,13 +123,13 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 | `inference/inference.py` | SageMaker handlers (`model_fn`, `predict_fn`, ...) |
 | `terraform/` | S3, IAM role, model, serverless endpoint, budget, 5XX alarm; `api.tf`: API Gateway with per-user API keys |
 | `scripts/invoke.py` | test client |
-| `terraform/monitoring.tf` | budget; CloudWatch: 4 metrics from a counts line in the model log (requests, records, needs review, upgrade checks; no request text), 3 alarms by e-mail (model 5xx, API 5xx, needs-review share over 40% a day), dashboard `nxos-syslog`; within the free tier |
+| `terraform/monitoring.tf` | budget; CloudWatch: 4 metrics from a counts line in the model log (requests, distinct messages, distinct messages needing review, upgrade checks; no request text), 3 alarms by e-mail (model 5xx, API 5xx, share of distinct messages needing review over 40% a day), dashboard `nxos-syslog`; within the free tier |
 | `iam/github-ci-monitoring-policy.json` | extra inline policy of the CI role for the monitoring resources (metric filters, dashboard, alarms, SNS topic) |
 | `terraform/feedback.tf` | `POST /v1/feedback` (API key): API Gateway checks the body against a JSON schema (short fields only) and writes it to a private S3 bucket, no Lambda; kept 365 days |
 | `scripts/feedback_report.py` | summary of the feedback: share of "correct" per page and model version, most reported items |
 | `scripts/draft_advisory_rules.py` | after each deploy: advisories without an applicability rule → one GitHub issue each, with the CLI check from the advisory and a draft rule |
 | `web/index.html` + `terraform/web.tf` | page for colleagues: `GET /v1/` of the same API, read from a private S3 bucket |
-| `web/upgrade.html` | second page, `GET /v1/upgrade`: "Upgrade & security" (same API, `"mode": "upgrade"`); several configs (pasted one after another or as files) are split in the browser, sent one request per device and shown as a fleet table, an advisory-by-device summary and a CSV |
+| `web/upgrade.html` | second page, `GET /v1/upgrade`: "Security advisories & config checks" (renamed from "Upgrade & security"; same API, `"mode": "upgrade"`); several configs (pasted one after another or as files) are split in the browser, sent one request per device and shown as a fleet table, an advisory-by-device summary and a CSV |
 
 ## CI/CD (GitHub Actions)
 
@@ -255,6 +256,8 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
 - The summary is rule-based: it groups and labels, it does not reason about causes (an LLM step could).
 - Feedback: both pages end with "Was this answer right?". Only short fields are accepted (page, kind, item id,
   versions, a 500-character comment); the logs and configs themselves are never sent with it.
+- Config checks are few: the page lists what is checked and what is not (interfaces, routing, ACLs, SNMP, AAA, NTP,
+  logging, STP, vPC, CoPP are not). "No findings" is not "the configuration is correct".
 - Fleet view: up to 50 devices per run; configs are split by the `host# show run` prompt or the `!Command: show running-config`
   header, so a config pasted without either is taken as one device.
 - Upgrade page: the applicability rules cover the advisories listed for 9.3(9), 9.3(16) and 10.6(1)–10.6(4) (Dec 2026). A new advisory

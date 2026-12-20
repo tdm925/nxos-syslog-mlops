@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NX-OS upgrade &amp; security</title>
+<title>NX-OS security advisories &amp; config checks</title>
 <style>
   :root {
     --bg: #f2f6f5; --card: #fff; --text: #1d2430; --muted: #687385; --line: #dde2ea;
@@ -118,6 +118,10 @@
   .nav a { color: var(--accent); }
   .files { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
   .files input { font-size: 13px; }
+  .scope { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+  .scope summary { cursor: pointer; color: var(--accent); }
+  .scope ul { margin: 4px 0 4px 18px; padding: 0; } .scope p { margin: 6px 0 2px; }
+  .scope code { font-size: 12px; }
   table.fleet { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 10px; }
   table.fleet th, table.fleet td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   table.fleet th { font-size: 12px; color: var(--muted); font-weight: 600; }
@@ -147,7 +151,7 @@
       <path d="M24 7 L38 12.5 V23 C38 31.5 32 38 24 41 C16 38 10 31.5 10 23 V12.5 Z" fill="#0f766e"/>
       <path d="M16.5 24 L21.5 29 L31.5 18.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
-    <div><h1>Upgrade &amp; security</h1><div class="tag">Nexus 9000 · which Cisco security advisories apply to this switch · what an upgrade closes</div></div>
+    <div><h1>Security advisories &amp; config checks</h1><div class="tag">Nexus 9000 · running-config: which advisories apply · what an upgrade closes · basic config checks</div></div>
     <div class="nav"><a href="./">← Log explainer</a></div>
   </header>
   <div class="row keyrow">
@@ -161,6 +165,20 @@
     placeholder="Only 'feature' lines and a few global commands are read (cdp, ipv6, dhcp relay, bash shell, line vty, vlan vn-segment, vrf vni). Nothing is stored. You can remove passwords, keys, addresses and the banner before pasting. Several devices: paste the configs one after another (each with its 'hostname# show run' line) or choose files below."></textarea>
   <div class="files"><label for="files">Or choose files, one or more devices:</label>
     <input id="files" type="file" multiple accept=".txt,.log,.cfg,.conf,text/plain"> <span id="filecount"></span></div>
+  <details class="scope"><summary>What is checked, and what is not</summary>
+    <p><b>Checked</b></p>
+    <ul>
+      <li><b>Cisco security advisories</b> for the NX-OS version (Cisco PSIRT openVuln API), each sorted by a rule written
+        for this tool: <code>feature</code> lines, CDP (global), LLDP, DHCPv6 relay and IPv6 addresses, Bash shell,
+        TACACS+/RADIUS <code>directed-request</code>, IPv6 snooping, MPLS; platform-only advisories by the switch model.</li>
+      <li><b>Upgrade</b>: which of these advisories the target release fixes, and which advisories are new in it.</li>
+      <li><b>Configuration findings</b>: <code>line vty</code> without <code>access-class</code>,
+        <code>no password strength-check</code>, <code>feature telnet</code>, a VRF L3VNI with no VLAN <code>vn-segment</code>.</li>
+    </ul>
+    <p><b>Not checked</b>: interfaces and ports, routing (BGP, OSPF, route-maps, route-targets), ACL contents, SNMP, AAA,
+      NTP, logging, STP, vPC, CoPP and QoS, unused ports. <b>"No findings" means that none of the checks above found
+      something, not that the configuration is correct.</b></p>
+  </details>
 
   <div class="row device">
     <div><label for="ver">Current NX-OS version</label>
@@ -209,6 +227,11 @@
   var keyEl = $('key'), rememberEl = $('remember'), cfgEl = $('cfg'),
       goEl = $('go'), statusEl = $('status'), resultsEl = $('results'), filesEl = $('files');
   var loadedFiles = [];     // [{name, text}], read in the browser only
+  // a configuration handed over from the log page (same tab, session storage), used once
+  try {
+    var handed = sessionStorage.getItem('nxos-upgrade-cfg');
+    if (handed) { cfgEl.value = handed; sessionStorage.removeItem('nxos-upgrade-cfg'); }
+  } catch (err) { /* storage blocked */ }
 
   filesEl.addEventListener('change', function () {
     var list = Array.prototype.slice.call(filesEl.files || []);

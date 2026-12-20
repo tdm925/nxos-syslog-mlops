@@ -80,7 +80,7 @@ resource "aws_cloudwatch_log_metric_filter" "records" {
   metric_transformation {
     namespace = local.metrics_ns
     name      = "Records"
-    value     = "$.records"
+    value     = "$.unique" # distinct messages, not lines (repeats would inflate the share)
     unit      = "Count"
   }
 }
@@ -92,7 +92,7 @@ resource "aws_cloudwatch_log_metric_filter" "needs_review" {
   metric_transformation {
     namespace = local.metrics_ns
     name      = "NeedsReview"
-    value     = "$.needs_review"
+    value     = "$.unique_needs_review"
     unit      = "Count"
   }
 }
@@ -124,11 +124,11 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   alarm_actions       = [aws_sns_topic.alerts.arn]
 }
 
-# Drift signal: the share of records matched only by a weak text similarity ("needs review") over a day.
-# Counted only when there were at least 20 records, so one odd paste does not raise it.
+# Drift signal: the share of distinct messages matched only by a weak text similarity ("needs review") over a day.
+# Counted only when there were at least 20 distinct messages, so one odd paste does not raise it.
 resource "aws_cloudwatch_metric_alarm" "needs_review_share" {
   alarm_name          = "${local.name}-needs-review-share"
-  alarm_description   = "Over 40% of log records in a day needed review: new message types or a model problem"
+  alarm_description   = "Over 40% of distinct log messages in a day needed review: new message types or a model problem"
   evaluation_periods  = 1
   threshold           = 40
   comparison_operator = "GreaterThanThreshold"
@@ -138,7 +138,7 @@ resource "aws_cloudwatch_metric_alarm" "needs_review_share" {
   metric_query {
     id          = "share"
     expression  = "IF(records >= 20, 100 * review / records, 0)"
-    label       = "Needs review, % of records"
+    label       = "Needs review, % of distinct messages"
     return_data = true
   }
   metric_query {
@@ -204,7 +204,7 @@ resource "aws_cloudwatch_dashboard" "main" {
       {
         type = "metric", x = 12, y = 6, width = 12, height = 6
         properties = {
-          title = "Model quality: records needing review (daily)", region = var.region, period = 86400, view = "timeSeries"
+          title = "Model quality: distinct messages needing review (daily)", region = var.region, period = 86400, view = "timeSeries"
           metrics = [
             [local.metrics_ns, "Records", { stat = "Sum", id = "rec", visible = false }],
             [local.metrics_ns, "NeedsReview", { stat = "Sum", id = "rev", visible = false }],
