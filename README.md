@@ -122,6 +122,8 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 | `inference/inference.py` | SageMaker handlers (`model_fn`, `predict_fn`, ...) |
 | `terraform/` | S3, IAM role, model, serverless endpoint, budget, 5XX alarm; `api.tf`: API Gateway with per-user API keys |
 | `scripts/invoke.py` | test client |
+| `terraform/feedback.tf` | `POST /v1/feedback` (API key): API Gateway checks the body against a JSON schema (short fields only) and writes it to a private S3 bucket, no Lambda; kept 365 days |
+| `scripts/feedback_report.py` | summary of the feedback: share of "correct" per page and model version, most reported items |
 | `scripts/draft_advisory_rules.py` | after each deploy: advisories without an applicability rule → one GitHub issue each, with the CLI check from the advisory and a draft rule |
 | `web/index.html` + `terraform/web.tf` | page for colleagues: `GET /v1/` of the same API, read from a private S3 bucket |
 | `web/upgrade.html` | second page, `GET /v1/upgrade`: "Upgrade & security" (same API, `"mode": "upgrade"`); several configs (pasted one after another or as files) are split in the browser, sent one request per device and shown as a fleet table, an advisory-by-device summary and a CSV |
@@ -249,6 +251,8 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
   device's local time.
 - A wrapped continuation that happens to start with a date or `%CODE` is taken as a new record.
 - The summary is rule-based: it groups and labels, it does not reason about causes (an LLM step could).
+- Feedback: both pages end with "Was this answer right?". Only short fields are accepted (page, kind, item id,
+  versions, a 500-character comment); the logs and configs themselves are never sent with it.
 - Fleet view: up to 50 devices per run; configs are split by the `host# show run` prompt or the `!Command: show running-config`
   header, so a config pasted without either is taken as one device.
 - Upgrade page: the applicability rules cover the advisories listed for 9.3(9), 9.3(16) and 10.6(1)–10.6(4) (Dec 2026). A new advisory

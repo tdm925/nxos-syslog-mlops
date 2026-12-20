@@ -19,6 +19,15 @@
            border-radius: 10px; box-shadow: 0 1px 3px rgba(16, 24, 40, .06); }
   header h1 { color: var(--accent); }
   header svg { flex: none; }
+  /* dark blue band (the upgrade page has a teal one) */
+  header { background: linear-gradient(135deg, #12305f 0%, #1f5fbf 100%); border: 0; color: #fff;
+           box-shadow: 0 2px 8px rgba(18, 48, 95, .25); }
+  header h1 { color: #fff; letter-spacing: .2px; }
+  header .tag { color: #cfe0f8; }
+  .nav { margin-left: auto; font-size: 13px; white-space: nowrap; }
+  header .nav a { color: #fff; opacity: .9; border: 1px solid rgba(255,255,255,.45); border-radius: 6px;
+                  padding: 3px 9px; text-decoration: none; }
+  header .nav a:hover { opacity: 1; background: rgba(255,255,255,.12); }
   h1 { font-size: 22px; margin: 0; }
   .tag { color: var(--muted); font-size: 13px; }
   .sub { color: var(--muted); margin: 0 0 24px; }
@@ -93,21 +102,29 @@
   footer a { color: var(--accent); }
   .bst.sir.crit { background: #7f1d1d; color: #fff; } .bst.sir.high { background: #c2410c; color: #fff; }
   .bst.sir.med { background: #a16207; color: #fff; } .bst.sir.low { background: #475569; color: #fff; }
+  .fb { font-size: 14px; }
+  .fb button { margin-left: 6px; padding: 4px 10px; font-size: 13px; }
+  .fb .fb-form { margin-top: 8px; }
+  .fb .fb-form .row { display: flex; gap: 8px; margin-bottom: 6px; }
+  .fb .fb-item { flex: 1; }
+  .fb textarea { min-height: 60px; }
+  .fb .fb-msg { margin-left: 8px; color: var(--muted); }
 </style>
 </head>
 <body>
 <main>
   <header>
     <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
-      <rect x="2" y="8" width="44" height="20" rx="5" fill="#1f5fbf"/>
-      <g fill="#fff"><rect x="8" y="14" width="5" height="4" rx="1"/><rect x="15" y="14" width="5" height="4" rx="1"/>
+      <rect x="2" y="8" width="44" height="20" rx="5" fill="#eaf1fc"/>
+      <g fill="#1f5fbf"><rect x="8" y="14" width="5" height="4" rx="1"/><rect x="15" y="14" width="5" height="4" rx="1"/>
         <rect x="22" y="14" width="5" height="4" rx="1"/><rect x="29" y="14" width="5" height="4" rx="1"/></g>
-      <circle cx="39" cy="16" r="2" fill="#7ee0a1"/><circle cx="39" cy="22" r="2" fill="#ffb454"/>
+      <circle cx="39" cy="16" r="2" fill="#22a05a"/><circle cx="39" cy="22" r="2" fill="#f09a1a"/>
       <rect x="8" y="21" width="26" height="2" rx="1" fill="#9dbbe8"/>
-      <rect x="2" y="32" width="44" height="12" rx="4" fill="#e3e9f3"/>
-      <rect x="6" y="36" width="8" height="4" rx="1" fill="#1f5fbf"/><rect x="16" y="36" width="24" height="4" rx="1" fill="#9aa7b8"/>
+      <rect x="2" y="32" width="44" height="12" rx="4" fill="rgba(255,255,255,.22)"/>
+      <rect x="6" y="36" width="8" height="4" rx="1" fill="#fff"/><rect x="16" y="36" width="24" height="4" rx="1" fill="#9dbbe8"/>
     </svg>
     <div><h1>NX-OS log explainer</h1><div class="tag">Nexus 9000 · syslog, OBFL and kernel logs · related Cisco bugs</div></div>
+    <div class="nav"><a href="upgrade">Upgrade &amp; security →</a></div>
   </header>
   <div class="row keyrow">
     <label for="key">API key</label>
@@ -361,8 +378,17 @@
         '<dl><dt>Why</dt><dd>' + esc(best.explanation) + '</dd>' +
         '<dt>Do</dt><dd>' + esc(best.action) + '</dd></dl>' + alt + '</div>';
     }).join('');
+    var codes = [];
+    (data.results || []).forEach(function (r) {
+      var c = (r.results[0] || {}).code;
+      if (c && codes.indexOf(c) === -1) codes.push(c);
+    });
+    (((data.summary || {}).bugs || {}).items || []).forEach(function (b) {
+      if (b.id && codes.indexOf(b.id) === -1) codes.push(b.id);
+    });
     resultsEl.innerHTML = renderSummary(data.summary, data.model_version, data.results) +
-      '<details class="lines"><summary>Details per record (' + (data.results || []).length + ')</summary>' + cards + '</details>';
+      '<details class="lines"><summary>Details per record (' + (data.results || []).length + ')</summary>' + cards + '</details>' +
+      feedbackBox('log', data.model_version, (data.device || {}).version || pick('ver'), codes);
   }
 
   // version / model: a list of the usual values plus "other…" for free input
@@ -413,6 +439,57 @@
       setStatus('err', e.message && e.message.indexOf('Failed to fetch') === -1 ? e.message
         : 'Network error: the API could not be reached.');
     }).finally(function () { goEl.disabled = false; });
+  });
+  // ---------- feedback: POST /feedback, short fields only (no log or config text) ----------
+  var FEEDBACK_URL = API_URL.replace(/match$/, 'feedback');
+  var FB_KINDS = [['wrong_explanation', 'Wrong explanation or advice'], ['wrong_bug', 'Wrong or missing bug'],
+                  ['wrong_advisory', 'Wrong advisory status'], ['missed_problem', 'A problem was missed'], ['other', 'Other']];
+  function feedbackBox(page, modelVersion, nxosVersion, items) {
+    var opts = FB_KINDS.map(function (k) { return '<option value="' + k[0] + '">' + esc(k[1]) + '</option>'; }).join('');
+    var list = (items || []).slice(0, 60).map(function (i) { return '<option value="' + esc(i) + '">'; }).join('');
+    return '<div class="card fb" data-page="' + esc(page) + '" data-mv="' + esc(modelVersion || '') +
+      '" data-nv="' + esc(nxosVersion || '') + '"><b>Was this answer right?</b> ' +
+      '<button type="button" class="fb-yes">Yes, correct</button> <button type="button" class="fb-no">Something is wrong</button>' +
+      '<div class="fb-form" hidden><div class="row"><select class="fb-kind">' + opts + '</select>' +
+      '<input class="fb-item" maxlength="120" list="fb-items-' + esc(page) + '" placeholder="message code, bug or advisory id (optional)">' +
+      '<datalist id="fb-items-' + esc(page) + '">' + list + '</datalist></div>' +
+      '<textarea class="fb-comment" maxlength="500" rows="3" placeholder="What is wrong, in a few words. ' +
+      'Do not paste logs, configs, hostnames, IP addresses or customer names."></textarea>' +
+      '<button type="button" class="fb-send">Send</button></div><span class="fb-msg"></span></div>';
+  }
+  function sendFeedback(box, kind) {
+    var key = keyEl.value.trim(), msg = box.querySelector('.fb-msg');
+    if (!key) { msg.textContent = 'Enter your API key first.'; return; }
+    var item = kind === 'correct' ? '' : box.querySelector('.fb-item').value.trim().replace(/[^A-Za-z0-9_.:()\/ +-]/g, '');
+    var body = { page: box.getAttribute('data-page'), kind: kind,
+                 model_version: box.getAttribute('data-mv').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40),
+                 nxos_version: box.getAttribute('data-nv').replace(/[^A-Za-z0-9().]/g, '').slice(0, 20) };
+    if (item) body.item = item.slice(0, 120);
+    if (kind !== 'correct') {
+      var c = box.querySelector('.fb-comment').value.trim();
+      if (c) body.comment = c.slice(0, 500);
+    }
+    msg.textContent = 'Sending…';
+    fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+                          body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return [r, j]; }); })
+      .then(function (x) {
+        if (x[0].ok && x[1].ok !== false) {
+          box.querySelector('.fb-form').hidden = true;
+          Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) { b.disabled = true; });
+          msg.textContent = 'Thank you, saved.';
+        } else {
+          msg.textContent = x[0].status === 400 ? 'Not saved: a field has characters or length that is not allowed.'
+            : 'Not saved (HTTP ' + x[0].status + ').';
+        }
+      }, function () { msg.textContent = 'Not saved: network error.'; });
+  }
+  resultsEl.addEventListener('click', function (e) {
+    var box = e.target.closest && e.target.closest('.fb');
+    if (!box) return;
+    if (e.target.classList.contains('fb-yes')) sendFeedback(box, 'correct');
+    else if (e.target.classList.contains('fb-no')) box.querySelector('.fb-form').hidden = false;
+    else if (e.target.classList.contains('fb-send')) sendFeedback(box, box.querySelector('.fb-kind').value);
   });
 })();
 </script>

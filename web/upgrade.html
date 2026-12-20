@@ -6,8 +6,8 @@
 <title>NX-OS upgrade &amp; security</title>
 <style>
   :root {
-    --bg: #f6f7f9; --card: #fff; --text: #1d2430; --muted: #687385; --line: #dde2ea;
-    --accent: #1f5fbf; --warn-bg: #fff6e0; --warn: #8a5a00; --err-bg: #fdecec; --err: #a32020;
+    --bg: #f2f6f5; --card: #fff; --text: #1d2430; --muted: #687385; --line: #dde2ea;
+    --accent: #0f766e; --warn-bg: #fff6e0; --warn: #8a5a00; --err-bg: #fdecec; --err: #a32020;
     --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   }
   * { box-sizing: border-box; }
@@ -18,6 +18,14 @@
            background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--accent);
            border-radius: 10px; box-shadow: 0 1px 3px rgba(16, 24, 40, .06); }
   header h1 { color: var(--accent); }
+  /* this page: dark teal band and a shield, so it is not mistaken for the log explainer */
+  header { background: linear-gradient(135deg, #0b3b38 0%, #0f766e 100%); border: 0; color: #fff;
+           box-shadow: 0 2px 8px rgba(11, 59, 56, .25); }
+  header h1 { color: #fff; letter-spacing: .2px; }
+  header .tag { color: #c9ece6; }
+  header .nav a { color: #fff; opacity: .9; border: 1px solid rgba(255,255,255,.45); border-radius: 6px;
+                  padding: 3px 9px; text-decoration: none; }
+  header .nav a:hover { opacity: 1; background: rgba(255,255,255,.12); }
   header svg { flex: none; }
   h1 { font-size: 22px; margin: 0; }
   .tag { color: var(--muted); font-size: 13px; }
@@ -44,7 +52,7 @@
   .bugs li { margin: 6px 0; }
   .bst { font-size: 12px; padding: 1px 6px; border-radius: 4px; margin-left: 6px; white-space: nowrap; }
   .bst.fixlater { background: #fde8e6; color: #9b1c12; } .bst.open { background: #fff4d6; color: #7a5a00; }
-  .bst.term, .bst.known { background: #eef1f5; color: #3d4a5c; } .bst.yours { background: #e5f0ff; color: #1f5fbf; }
+  .bst.term, .bst.known { background: #eef1f5; color: #3d4a5c; } .bst.yours { background: #ddf3ef; color: #0f766e; }
   .row { display: flex; gap: 12px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
   .hint { color: var(--muted); font-size: 13px; }
   button { background: var(--accent); color: #fff; border: 0; border-radius: 8px;
@@ -118,19 +126,22 @@
   .dev { margin-top: 14px; }
   .dev > summary { cursor: pointer; font-weight: 600; font-size: 15px; }
   .csv { margin-left: 8px; }
+  .fb { font-size: 14px; }
+  .fb button { margin-left: 6px; padding: 4px 10px; font-size: 13px; }
+  .fb .fb-form { margin-top: 8px; }
+  .fb .fb-form .row { display: flex; gap: 8px; margin-bottom: 6px; }
+  .fb .fb-item { flex: 1; }
+  .fb textarea { min-height: 60px; }
+  .fb .fb-msg { margin-left: 8px; color: var(--muted); }
 </style>
 </head>
 <body>
 <main>
   <header>
     <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
-      <rect x="2" y="8" width="44" height="20" rx="5" fill="#1f5fbf"/>
-      <g fill="#fff"><rect x="8" y="14" width="5" height="4" rx="1"/><rect x="15" y="14" width="5" height="4" rx="1"/>
-        <rect x="22" y="14" width="5" height="4" rx="1"/><rect x="29" y="14" width="5" height="4" rx="1"/></g>
-      <circle cx="39" cy="16" r="2" fill="#7ee0a1"/><circle cx="39" cy="22" r="2" fill="#ffb454"/>
-      <rect x="8" y="21" width="26" height="2" rx="1" fill="#9dbbe8"/>
-      <rect x="2" y="32" width="44" height="12" rx="4" fill="#e3e9f3"/>
-      <rect x="6" y="36" width="8" height="4" rx="1" fill="#1f5fbf"/><rect x="16" y="36" width="24" height="4" rx="1" fill="#9aa7b8"/>
+      <path d="M24 3 L42 10 V23 C42 34 34 42 24 45 C14 42 6 34 6 23 V10 Z" fill="#e6f6f3"/>
+      <path d="M24 7 L38 12.5 V23 C38 31.5 32 38 24 41 C16 38 10 31.5 10 23 V12.5 Z" fill="#0f766e"/>
+      <path d="M16.5 24 L21.5 29 L31.5 18.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
     <div><h1>Upgrade &amp; security</h1><div class="tag">Nexus 9000 · which Cisco security advisories apply to this switch · what an upgrade closes</div></div>
     <div class="nav"><a href="./">← Log explainer</a></div>
@@ -520,7 +531,11 @@
     if (devs.length <= 1) {      // one device (or none: version only) - the single report as before
       p = request(key, { mode: 'upgrade', text: devs.length ? devs[0].text : '', version: base.version,
                          target: base.target, model: base.model })
-        .then(function (data) { setStatus('', ''); resultsEl.innerHTML = renderReport(data.upgrade, data.model_version); });
+        .then(function (data) {
+          setStatus('', '');
+          var u = data.upgrade, ids = (u.items || []).concat(u.new_in_target || []).map(function (a) { return a.id; });
+          resultsEl.innerHTML = renderReport(u, data.model_version) + feedbackBox('upgrade', data.model_version, u.version, ids);
+        });
     } else {
       p = runAll(key, devs, base, function (n, total) {
         setStatus('info', 'Checked ' + n + ' of ' + total + ' devices…');
@@ -528,12 +543,69 @@
         var failed = results.filter(function (r) { return r.error; }).length;
         setStatus(failed ? 'err' : '', failed ? failed + ' device(s) could not be checked: see the table.' : '');
         renderFleet(results, base.target);
+        var first = results.filter(function (r) { return r.data; })[0], ids = [];
+        results.forEach(function (r) {
+          if (r.data) (r.data.upgrade.items || []).forEach(function (a) { if (ids.indexOf(a.id) === -1) ids.push(a.id); });
+        });
+        if (first) resultsEl.insertAdjacentHTML('beforeend',
+          feedbackBox('upgrade', first.data.model_version, first.data.upgrade.version, ids));
       });
     }
     p.catch(function (e) {
       setStatus('err', e.message && e.message.indexOf('Failed to fetch') === -1 ? e.message
         : 'Network error: the API could not be reached.');
     }).finally(function () { goEl.disabled = false; });
+  });
+  // ---------- feedback: POST /feedback, short fields only (no log or config text) ----------
+  var FEEDBACK_URL = API_URL.replace(/match$/, 'feedback');
+  var FB_KINDS = [['wrong_explanation', 'Wrong explanation or advice'], ['wrong_bug', 'Wrong or missing bug'],
+                  ['wrong_advisory', 'Wrong advisory status'], ['missed_problem', 'A problem was missed'], ['other', 'Other']];
+  function feedbackBox(page, modelVersion, nxosVersion, items) {
+    var opts = FB_KINDS.map(function (k) { return '<option value="' + k[0] + '">' + esc(k[1]) + '</option>'; }).join('');
+    var list = (items || []).slice(0, 60).map(function (i) { return '<option value="' + esc(i) + '">'; }).join('');
+    return '<div class="card fb" data-page="' + esc(page) + '" data-mv="' + esc(modelVersion || '') +
+      '" data-nv="' + esc(nxosVersion || '') + '"><b>Was this answer right?</b> ' +
+      '<button type="button" class="fb-yes">Yes, correct</button> <button type="button" class="fb-no">Something is wrong</button>' +
+      '<div class="fb-form" hidden><div class="row"><select class="fb-kind">' + opts + '</select>' +
+      '<input class="fb-item" maxlength="120" list="fb-items-' + esc(page) + '" placeholder="message code, bug or advisory id (optional)">' +
+      '<datalist id="fb-items-' + esc(page) + '">' + list + '</datalist></div>' +
+      '<textarea class="fb-comment" maxlength="500" rows="3" placeholder="What is wrong, in a few words. ' +
+      'Do not paste logs, configs, hostnames, IP addresses or customer names."></textarea>' +
+      '<button type="button" class="fb-send">Send</button></div><span class="fb-msg"></span></div>';
+  }
+  function sendFeedback(box, kind) {
+    var key = keyEl.value.trim(), msg = box.querySelector('.fb-msg');
+    if (!key) { msg.textContent = 'Enter your API key first.'; return; }
+    var item = kind === 'correct' ? '' : box.querySelector('.fb-item').value.trim().replace(/[^A-Za-z0-9_.:()\/ +-]/g, '');
+    var body = { page: box.getAttribute('data-page'), kind: kind,
+                 model_version: box.getAttribute('data-mv').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40),
+                 nxos_version: box.getAttribute('data-nv').replace(/[^A-Za-z0-9().]/g, '').slice(0, 20) };
+    if (item) body.item = item.slice(0, 120);
+    if (kind !== 'correct') {
+      var c = box.querySelector('.fb-comment').value.trim();
+      if (c) body.comment = c.slice(0, 500);
+    }
+    msg.textContent = 'Sending…';
+    fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+                          body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return [r, j]; }); })
+      .then(function (x) {
+        if (x[0].ok && x[1].ok !== false) {
+          box.querySelector('.fb-form').hidden = true;
+          Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) { b.disabled = true; });
+          msg.textContent = 'Thank you, saved.';
+        } else {
+          msg.textContent = x[0].status === 400 ? 'Not saved: a field has characters or length that is not allowed.'
+            : 'Not saved (HTTP ' + x[0].status + ').';
+        }
+      }, function () { msg.textContent = 'Not saved: network error.'; });
+  }
+  resultsEl.addEventListener('click', function (e) {
+    var box = e.target.closest && e.target.closest('.fb');
+    if (!box) return;
+    if (e.target.classList.contains('fb-yes')) sendFeedback(box, 'correct');
+    else if (e.target.classList.contains('fb-no')) box.querySelector('.fb-form').hidden = false;
+    else if (e.target.classList.contains('fb-send')) sendFeedback(box, box.querySelector('.fb-kind').value);
   });
 })();
 </script>

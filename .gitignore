@@ -11,3 +11,6 @@ data/catalog.json
 data/nxos-bugs-kb.json
 data/psirt.json
 data/bst-check.csv
+
+# feedback from the pages (synced from S3 for scripts/feedback_report.py): may hold customer details
+feedback/

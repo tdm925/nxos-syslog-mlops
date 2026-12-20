@@ -155,6 +155,13 @@ resource "aws_api_gateway_deployment" "this" {
       aws_api_gateway_resource.upgrade.path_part,
       aws_api_gateway_integration.upgrade_get.uri,
       aws_api_gateway_integration_response.upgrade_get.response_parameters,
+      aws_api_gateway_resource.feedback.path_part,
+      aws_api_gateway_method.feedback_post.api_key_required,
+      aws_api_gateway_model.feedback.schema,
+      aws_api_gateway_integration.feedback_post.uri,
+      aws_api_gateway_integration.feedback_post.request_templates,
+      aws_api_gateway_integration_response.feedback_ok.response_templates,
+      aws_api_gateway_integration_response.feedback_error.selection_pattern,
     ]))
   }
 
