@@ -142,6 +142,7 @@
   .fb .fb-item { flex: 1; }
   .fb textarea { min-height: 60px; }
   .fb .fb-msg { margin-left: 8px; color: var(--muted); }
+  #to-logs { background: #1f5fbf; } #to-logs:hover { background: #184c99; }
 </style>
 </head>
 <body>
@@ -153,7 +154,7 @@
       <path d="M16.5 24 L21.5 29 L31.5 18.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
     <div><h1>Security advisories &amp; config checks</h1><div class="tag">Nexus 9000 · running-config: which advisories apply · what an upgrade closes · basic config checks</div></div>
-    <div class="nav"><a href="./">← Log explainer</a></div>
+    <div class="nav"><a href="./">Log explainer →</a></div>
   </header>
   <div class="row keyrow">
     <label for="key">API key</label>
@@ -548,8 +549,30 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
 
+  // Log lines pasted here instead of a configuration: offer the log page (same rules as summarize.is_running_config)
+  var LOG_RE = /%[A-Z0-9_]+-\d-[A-Z0-9_]+|^\s*<\d>\s*\[|^\d{4} \w{3} +\d+ \d\d:\d\d:\d\d|^\w{3} +\d+ \d\d:\d\d:\d\d/;
+  var CFG_RE = /^(?:feature \S|interface \S|vlan \d|vrf context \S|router (?:bgp|ospf|isis)\b|hostname \S|ip access-list \S|route-map \S|line (?:vty|console)|version \d|\s+(?:switchport|vn-segment|ip address|description|no shutdown|mtu|vrf member|channel-group|ip router|neighbor|address-family|route-target)\b)/;
+  function looksLikeLog(text) {
+    var lines = text.split(/\r?\n/).filter(function (l) { return l.trim(); });
+    var log = lines.filter(function (l) { return LOG_RE.test(l); }).length;
+    var cfg = lines.filter(function (l) { return CFG_RE.test(l); }).length;
+    return log >= 3 && log >= 0.3 * lines.length && log > 3 * cfg;
+  }
+  function allText() {
+    return [cfgEl.value].concat(loadedFiles.map(function (f) { return f.text; })).join('\n');
+  }
+  function logCard() {
+    return '<div class="card summary"><h2>This is a log, not a configuration</h2>' +
+      '<p>The pasted text looks like syslog, OBFL or console output. This page reads a running-config ' +
+      "('show running-config' or 'show feature'). To explain log messages and find related Cisco bugs, " +
+      'use the "Log explainer" page.</p>' +
+      '<p><button type="button" id="to-logs">Explain it on Log explainer →</button></p>' +
+      '<p class="hint">The log is handed over inside this browser tab only (session storage) and is not stored.</p></div>';
+  }
+
   goEl.addEventListener('click', function () {
     var key = keyEl.value.trim();
+    if (looksLikeLog(allText())) { setStatus('', ''); resultsEl.innerHTML = logCard(); return; }
     if (!key) { setStatus('err', 'Enter your API key.'); return; }
     var devs = collectDevices();
     if (devs.length > 50) { setStatus('err', 'Up to 50 devices at a time.'); return; }
@@ -636,6 +659,11 @@
       }, function () { msg.textContent = 'Not saved: network error.'; });
   }
   resultsEl.addEventListener('click', function (e) {
+    if (e.target.id === 'to-logs') {
+      try { sessionStorage.setItem('nxos-log-lines', allText().trim()); } catch (err) { /* storage blocked: open empty */ }
+      location.href = './';
+      return;
+    }
     var box = e.target.closest && e.target.closest('.fb');
     if (!box) return;
     if (e.target.classList.contains('fb-yes')) sendFeedback(box, 'correct');

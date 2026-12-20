@@ -469,7 +469,9 @@ W_ok = (all(_w_has(k) for k in ["community public", "globalEnforcePriv", "ntp au
                                  "aaa accounting default", "none': if the AAA", "No CoPP profile", "rsa 1024",
                                  "1 L3 interface(s): Vlan10", "10099"])
         and not any('mgmt0' in x or 'Ethernet1/1' in x for x in _w1)
-        and _w2 == [])
+        and _w2 == []
+        # the same findings when the file was saved on Windows (CRLF line ends)
+        and _hy(_cf(_w_bad.replace('\n', '\r\n'))) == _w1)
 
 report = {
     'catalog_entries': len(cat),

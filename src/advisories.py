@@ -37,7 +37,7 @@ CONFIG_VERSION_RE = re.compile(r'^version\s+(\d+\.\d+\(\d+[a-z]?\))', re.M)
 
 def config_facts(text):
     """A small set of facts from the pasted configuration (None when the text holds no configuration)."""
-    text = text or ''
+    text = (text or '').replace('\r\n', '\n').replace('\r', '\n')   # files saved on Windows have CRLF
     feats = {f.strip().lower() for f in FEATURE_RE.findall(text)}
     feats |= {f.strip().lower().replace('_', '-') for f in SHOW_FEATURE_RE.findall(text)}
     # 'show feature' names differ from the config keywords for a few features

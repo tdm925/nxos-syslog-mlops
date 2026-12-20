@@ -210,6 +210,11 @@
     countEl.textContent = n ? n + (n === 1 ? ' line pasted' : ' lines pasted') : '';
   }
   linesEl.addEventListener('input', updateCount);
+  // a log handed over from the advisories page (same tab, session storage), used once
+  try {
+    var handedLog = sessionStorage.getItem('nxos-log-lines');
+    if (handedLog) { linesEl.value = handedLog; sessionStorage.removeItem('nxos-log-lines'); updateCount(); }
+  } catch (err) { /* storage blocked */ }
 
   // files are read in the browser and appended to the text box; nothing is sent until Explain is pressed
   var filesEl = $('files');
