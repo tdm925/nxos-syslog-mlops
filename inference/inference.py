@@ -145,7 +145,7 @@ def _predict(req, model):
                             'notes': ['The pasted text looks like "show running-config". This page explains log messages '
                                       '(syslog, OBFL, kernel). To see which Cisco security advisories apply to this '
                                       'configuration, what an upgrade closes and a few configuration checks, use the '
-                                      '"Security advisories & config checks" page.'],
+                                      '"Security & config checks" page.'],
                             'disclaimer': ''}}
     out, lines, cache, skipped = [], [], {}, 0
     records, eh_note = split_event_history(req['lines'])   # internal traces: a note, never catalog matches

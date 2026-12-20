@@ -71,8 +71,8 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | R | a Cisco IOS / IOS-XE (Catalyst) log is recognised and not matched to the NX-OS catalog; its own codes, IOS timestamps, storm / LACP bundling / NTP / Smart Licensing themes | pass |
 | S | `show cdp neighbors` + `show port-channel summary` pasted with the log → per-port themes name the members and the neighbour behind them | pass |
 | T | a port-channel that lost all members is a theme (how long, which members, why); an outage after a config change is not | pass |
-| U | upgrade page: advisories sorted by the pasted configuration (feature needed / any configuration / check / not applicable), what the target release closes; an L3VNI with no VLAN (a `vn-segment` typo) is found; a draft rule is read from the CLI check in an advisory page; advisories listed only for the target release are shown as new with the upgrade | pass |
-| V | a `show running-config` pasted on the log page is recognised as a configuration (pointed to the upgrade page) instead of 600 lines matched as log messages; logs with CDP tables are not taken for a config | pass |
+| U | Security & config checks page: advisories sorted by the pasted configuration (feature needed / any configuration / check / not applicable), what the target release closes; an L3VNI with no VLAN (a `vn-segment` typo) is found; a draft rule is read from the CLI check in an advisory page; advisories listed only for the target release are shown as new with the upgrade | pass |
+| V | a `show running-config` pasted on the log page is recognised as a configuration (pointed to the Security & config checks page) instead of 600 lines matched as log messages; logs with CDP tables are not taken for a config | pass |
 | W | hardening checks from Cisco's NX-OS security guides (SNMP ACL and encryption, NTP authentication, remote logging, AAA accounting and fallback, CoPP, SSH key size, ICMP redirects) and L2 VNIs without a VLAN: all found in a bad config, none in a good one | pass |
 | X | a whole SSH session pasted: `show system internal l2fm event-history` traces (E_DEBUG, E_MTS) are set aside as a note, never matched to the catalog; uncoded lines are not matched by similarity when coded syslog lines are present; an EVPN MAC-move incident (L2FM learning disabled, L2RIB duplicate host, permanently frozen MAC, HMM duplicate host IP) becomes one theme with VLANs, MACs, VRFs | pass |
 | Z | Cisco guide references (only when `data/docs_index.json.gz` is present): the release train follows the NX-OS version (9.3 → 9.3(x) guides, 10.2 → 10.2(x), 10.6 → 10.6(x)); the 10.6 MAC-move query finds the "permanent freeze" section; a vPC query finds the Interfaces guide; snippets ≤ 250 characters, links only to cisco.com | pass |
@@ -142,7 +142,7 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 | `scripts/feedback_report.py` | summary of the feedback: share of "correct" per page and model version, most reported items |
 | `scripts/draft_advisory_rules.py` | after each deploy: advisories without an applicability rule → one GitHub issue each, with the CLI check from the advisory and a draft rule |
 | `web/index.html` + `terraform/web.tf` | page for colleagues: `GET /v1/` of the same API, read from a private S3 bucket |
-| `web/upgrade.html` | second page, `GET /v1/upgrade`: "Security advisories & config checks" (renamed from "Upgrade & security"; same API, `"mode": "upgrade"`); several configs (pasted one after another or as files) are split in the browser, sent one request per device and shown as a fleet table, an advisory-by-device summary and a CSV |
+| `web/upgrade.html` | second page, `GET /v1/upgrade`: "Security & config checks" (renamed from "Upgrade & security", then "Security advisories & config checks"; same API, `"mode": "upgrade"`); several configs (pasted one after another or as files) are split in the browser, sent one request per device and shown as a fleet table, an advisory-by-device summary and a CSV |
 
 ## CI/CD (GitHub Actions)
 
@@ -279,7 +279,7 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
   security guides; 2 VNI consistency checks) and what is not (routing, ACL contents, STP, vPC, QoS, unused ports). "No findings" is not "the configuration is correct".
 - Fleet view: up to 50 devices per run; configs are split by the `host# show run` prompt or the `!Command: show running-config`
   header, so a config pasted without either is taken as one device.
-- Upgrade page: the applicability rules cover the advisories listed for 9.3(9), 9.3(16) and 10.6(1)–10.6(4) (Dec 2026). A new advisory
+- Security & config checks page: the applicability rules cover the advisories listed for 9.3(9), 9.3(16) and 10.6(1)–10.6(4) (Dec 2026). A new advisory
   shows as "check" until a rule is written for it; CI opens a GitHub issue with a draft rule (label `advisory-rule`),
   and a person writes the final rule. Rules read the configuration, not the hardware: line cards,
   user roles and Python rights are not seen.
