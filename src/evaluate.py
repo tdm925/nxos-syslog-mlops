@@ -571,8 +571,12 @@ if _os.path.exists('data/docs_index.json.gz'):
             and all('10.6' in d['book'] for d in _z106) and all('9.3' in d['book'] for d in _z93)
             and any(d['guide'] == 'VXLAN' for d in _z93)
             and any(d['guide'] == 'Interfaces' for d in _zvpc)
-            and all(d['snippet'] and len(d['snippet']) <= 250 and d['url'].startswith('https://www.cisco.com/')
-                    for d in _z106 + _z93 + _zvpc))
+            and all(len(d['snippet']) <= 250 and d['url'].startswith('https://www.cisco.com/')
+                    for d in _z106 + _z93 + _zvpc)
+            and sum(bool(d['snippet']) for d in _z106 + _z93 + _zvpc) >= 3
+            # snippets are explanation, never CLI examples or syslog output
+            and not any(re.search(r'%[A-Z0-9_]+-\d-|#|\d{2}:\d{2}:\d{2}|Example', d['snippet'])
+                        for d in _z106 + _z93 + _zvpc))
 
 report = {
     'catalog_entries': len(cat),

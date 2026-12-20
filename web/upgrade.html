@@ -118,7 +118,12 @@
   .nav { margin-left: auto; font-size: 13px; white-space: nowrap; }
   .nav a { color: var(--accent); }
   .files { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
-  .files input { font-size: 13px; }
+  .files input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .files .pick { display: inline-block; margin-top: 4px; padding: 4px 12px; border: 1px solid #b8c2d0; border-radius: 6px;
+    background: #f4f6f9; color: #1d2733; cursor: pointer; }
+  .files .pick:hover { background: #e8edf3; }
+  .files input[type=file]:focus-visible + .pick { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #filecount { margin-left: 8px; }
   .scope { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
   .scope summary { cursor: pointer; color: var(--accent); }
   .scope ul { margin: 4px 0 4px 18px; padding: 0; } .scope p { margin: 6px 0 2px; }
@@ -168,8 +173,8 @@
   <label for="cfg" class="plain">Paste show running-config or show feature (optional: without it, advisories that depend on a feature are marked "check")</label>
   <textarea id="cfg" spellcheck="false"
     placeholder="Only 'feature' lines and some global and interface commands are read (see 'What is checked'). Nothing is stored. You can remove passwords, keys, addresses and the banner before pasting. Several devices: paste the configs one after another (each with its 'hostname# show run' line) or choose files below."></textarea>
-  <div class="files"><label for="files">Or choose files, one or more devices:</label>
-    <input id="files" type="file" multiple accept=".txt,.log,.cfg,.conf,text/plain"> <span id="filecount"></span></div>
+  <div class="files">Or choose files, one or more devices (read in the browser and put into the box above, so you can check them before sending):<br>
+    <input id="files" type="file" multiple accept=".txt,.log,.cfg,.conf,text/plain"><label for="files" class="pick">Choose files…</label><span id="filecount"></span></div>
   <details class="scope"><summary>What is checked, and what is not</summary>
     <p><b>Checked</b></p>
     <ul>
@@ -237,22 +242,31 @@
   var $ = function (id) { return document.getElementById(id); };
   var keyEl = $('key'), rememberEl = $('remember'), cfgEl = $('cfg'),
       goEl = $('go'), statusEl = $('status'), resultsEl = $('results'), filesEl = $('files');
-  var loadedFiles = [];     // [{name, text}], read in the browser only
   // a configuration handed over from the log page (same tab, session storage), used once
   try {
     var handed = sessionStorage.getItem('nxos-upgrade-cfg');
     if (handed) { cfgEl.value = handed; sessionStorage.removeItem('nxos-upgrade-cfg'); }
   } catch (err) { /* storage blocked */ }
 
+  // files are read in the browser and appended to the text box, so you can check (and clean) them before sending.
+  // A file without a 'host# show run' prompt gets one made from its file name, so each file stays its own device.
   filesEl.addEventListener('change', function () {
     var list = Array.prototype.slice.call(filesEl.files || []);
     Promise.all(list.map(function (f) {
-      return f.text().then(function (t) { return { name: f.name, text: t }; });
-    })).then(function (r) {
-      loadedFiles = r;
-      $('filecount').textContent = r.length ? r.length + ' file(s) loaded' : '';
+      return f.text().then(function (t) {
+        t = t.replace(/\uFEFF/g, '').trim();
+        PROMPT_RE.lastIndex = 0;
+        if (t && !PROMPT_RE.test(t)) t = f.name.replace(/[\s#]+/g, '_') + '# show running-config\n' + t;
+        return t;
+      });
+    })).then(function (texts) {
+      var add = texts.filter(function (t) { return t; }).join('\n');
+      if (add) cfgEl.value = cfgEl.value.trim() ? cfgEl.value.replace(/\s+$/, '') + '\n' + add : add;
+      $('filecount').textContent = list.length ? 'Added to the box: ' + list.map(function (f) { return f.name; }).join(', ') : '';
+      filesEl.value = '';               // the same file can be chosen again
     });
   });
+  cfgEl.addEventListener('input', function () { if (!cfgEl.value.trim()) $('filecount').textContent = ''; });
 
   // One running-config per device: split at 'host# show run' prompts, else at '!Command: show running-config'.
   var PROMPT_RE = /^[^\s#]+#\s*sh(?:ow)?\s+run[^\n]*$/gm, CMD_RE = /^!Command: show running-config[^\n]*$/gm;
@@ -277,12 +291,6 @@
   function collectDevices() {
     var devs = [];
     splitDevices(cfgEl.value).forEach(function (c, i) { devs.push({ name: deviceName(c, 'device ' + (i + 1)), text: c }); });
-    loadedFiles.forEach(function (f) {
-      var parts = splitDevices(f.text);
-      parts.forEach(function (c, i) {
-        devs.push({ name: deviceName(c, parts.length > 1 ? f.name + ' #' + (i + 1) : f.name), text: c });
-      });
-    });
     return devs;
   }
 
@@ -562,7 +570,7 @@
     return log >= 3 && log >= 0.3 * lines.length && log > 3 * cfg;
   }
   function allText() {
-    return [cfgEl.value].concat(loadedFiles.map(function (f) { return f.text; })).join('\n');
+    return cfgEl.value;
   }
   function logCard() {
     return '<div class="card summary"><h2>This is a log, not a configuration</h2>' +

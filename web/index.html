@@ -120,7 +120,12 @@
   .fb textarea { min-height: 60px; }
   .fb .fb-msg { margin-left: 8px; color: var(--muted); }
   .files { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
-  .files input { font-size: 13px; }
+  .files input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .files .pick { display: inline-block; margin-top: 4px; padding: 4px 12px; border: 1px solid #b8c2d0; border-radius: 6px;
+    background: #f4f6f9; color: #1d2733; cursor: pointer; }
+  .files .pick:hover { background: #e8edf3; }
+  .files input[type=file]:focus-visible + .pick { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #filecount { margin-left: 8px; }
   header .brand { font-size: 12px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; opacity: .8; margin-bottom: 1px; }
   header .brand { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
   header .platform { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 10px; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35); letter-spacing: .02em; text-transform: none; font-weight: 600; opacity: 1; }
@@ -154,8 +159,8 @@
   <label for="lines" class="plain">Paste Nexus 9000 log lines: syslog, OBFL stack trace, kernel or console output (or describe a symptom in words)</label>
   <textarea id="lines" spellcheck="false"
     placeholder="Tip: replace customer IP addresses and device names before pasting. They are not needed for matching."></textarea>
-  <div class="files"><label for="files">Or choose log files (read in the browser and put into the box above, so you can check them before sending):</label>
-    <input id="files" type="file" multiple accept=".txt,.log,text/plain"></div>
+  <div class="files">Or choose log files (read in the browser and put into the box above, so you can check them before sending):<br>
+    <input id="files" type="file" multiple accept=".txt,.log,text/plain"><label for="files" class="pick">Choose files…</label><span id="filecount"></span></div>
 
   <div class="row device">
     <div><label for="ver">NX-OS version (for related bugs)</label>
@@ -228,11 +233,15 @@
 
   // files are read in the browser and appended to the text box; nothing is sent until Explain is pressed
   var filesEl = $('files');
+  linesEl.addEventListener('input', function () { if (!linesEl.value.trim()) $('filecount').textContent = ''; });
   filesEl.addEventListener('change', function () {
     var list = Array.prototype.slice.call(filesEl.files || []);
     Promise.all(list.map(function (f) { return f.text(); })).then(function (texts) {
       var add = texts.map(function (t) { return t.replace(/\uFEFF/g, '').trim(); })
         .filter(function (t) { return t; }).join('\n');
+      var n = add ? add.split('\n').length : 0;
+      $('filecount').textContent = list.length ? 'Added to the box: ' + list.map(function (f) { return f.name; }).join(', ') +
+        ' (' + n + ' lines)' : '';
       if (add) linesEl.value = linesEl.value.trim() ? linesEl.value.replace(/\s+$/, '') + '\n' + add : add;
       filesEl.value = '';               // the same file can be chosen again
       updateCount();

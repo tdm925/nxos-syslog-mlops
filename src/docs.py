@@ -75,11 +75,29 @@ class DocsIndex:
         return out
 
 
+# Sentences that are CLI examples, syslog output or table/procedure scaffolding, not explanation
+NOISE_RE = re.compile(
+    r'%[A-Z0-9_]+-\d-|\b\d{1,2}:\d{2}:\d{2}\b|#|\bExample\b|Command or Action|Procedure\b|\bStep \d|'
+    r'\bTable \d+:|\bFigure \d+:|Command Purpose|What to do next|^See the |\bswitch\(|^\s*(show|config|interface|feature|no)\s|\|')
+
+
+def readable(sentence):
+    """Plain explanatory prose: no output/CLI markers, at most two bullets, mostly words."""
+    if NOISE_RE.search(sentence) or sentence.count('•') > 2:
+        return False
+    tokens = sentence.split()
+    return len(tokens) >= 6 and sum(t.isalpha() for t in tokens) / len(tokens) >= 0.6
+
+
 def snippet(text, query):
-    """The sentence of the page that shares the most words with the query, cut to SNIPPET_CHARS."""
+    """The prose sentence of the page that shares the most words with the query, cut to SNIPPET_CHARS.
+    Empty when the page has only examples and command tables (then the page shows section and page only)."""
     words = {w for w in _WORD.findall(norm(query)) if len(w) > 3}
-    best, best_n = '', -1
+    best, best_n = '', 0
     for s in re.split(r'(?<=[.!?])\s+', text):
+        s = s.strip().lstrip('• ').strip()
+        if not readable(s):
+            continue
         n = len(words & set(_WORD.findall(norm(s))))
         if n > best_n and 30 <= len(s) <= 600:
             best, best_n = s, n
