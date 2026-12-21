@@ -28,7 +28,12 @@ ap = argparse.ArgumentParser()
 ap.add_argument('--version', default='auto',
                 help="'auto' = hash of dataset + model code, so unchanged inputs give the same version")
 ap.add_argument('--min-top1', type=float, default=0.80)
+ap.add_argument('--edition', choices=('internal', 'public'), default='internal',
+                help="'public' = for the open site: answers carry no Cisco System Messages Reference text and no "
+                     "guide snippets (links instead), and the bug KB keeps only release-notes facts (no Bug Search data)")
 args = ap.parse_args()
+BUILD = ROOT / ('build' if args.edition == 'internal' else 'build-public')
+BUG_PUBLIC_KEYS = ('id', 'headline', 'open_in', 'resolved_in', 'known_in', 'url')   # facts from public release notes
 
 # 1. catalog used at runtime
 dataset = ROOT / 'data/nxos_syslog.json'
@@ -51,12 +56,13 @@ MODEL_INPUTS = ['src/matcher.py', 'src/summarize.py', 'src/bugs.py', 'src/adviso
                 'inference/inference.py']
 if args.version == 'auto':
     h = hashlib.sha256(data_sha256.encode())
+    h.update(args.edition.encode())
     h.update(bugs_sha256.encode())
     h.update(psirt_sha256.encode())
     h.update(docs_sha256.encode())
     for f in MODEL_INPUTS:  # normalise line endings: Windows checkout and Linux CI must agree
         h.update((ROOT / f).read_bytes().replace(b'\r\n', b'\n'))
-    args.version = 'c-' + h.hexdigest()[:10]
+    args.version = ('c-' if args.edition == 'internal' else 'p-') + h.hexdigest()[:10]
 catalog = [{k: e[k] for k in KEEP} for e in runtime_catalog(rows)]
 (ROOT / 'data/catalog.json').write_text(json.dumps(catalog, ensure_ascii=False), encoding='utf-8')
 
@@ -95,7 +101,7 @@ if (bug_report['G1_quoted_line_recall_at5'] < 0.95 or bug_report['G2_benign_fals
 print('Evaluation gate passed')
 
 # 3. artifact
-build = ROOT / 'build'
+build = BUILD
 shutil.rmtree(build, ignore_errors=True)
 (build / 'model/code').mkdir(parents=True)
 shutil.copy(ROOT / 'data/catalog.json', build / 'model')
@@ -105,13 +111,20 @@ shutil.copy(ROOT / 'src/summarize.py', build / 'model/code')
 shutil.copy(ROOT / 'src/bugs.py', build / 'model/code')
 shutil.copy(ROOT / 'src/advisories.py', build / 'model/code')
 shutil.copy(ROOT / 'src/docs.py', build / 'model/code')
-shutil.copy(bugs_kb, build / 'model/bugs.json')
+if args.edition == 'public':      # no Bug Search Tool fields (bst, symptoms, workaround...): release notes only
+    kb = json.loads(bugs_kb.read_text(encoding='utf-8'))
+    kb['bugs'] = [{k: b[k] for k in BUG_PUBLIC_KEYS if k in b} for b in kb['bugs']]
+    kb['source'] = kb.get('source', '') + ' (public edition: release-notes facts only)'
+    (build / 'model/bugs.json').write_text(json.dumps(kb, ensure_ascii=False), encoding='utf-8')
+else:
+    shutil.copy(bugs_kb, build / 'model/bugs.json')
 if psirt.exists():
     shutil.copy(psirt, build / 'model/psirt.json')
 if docs_index.exists():
     shutil.copy(docs_index, build / 'model/docs_index.json.gz')
 (build / 'model/model_meta.json').write_text(json.dumps({
     'version': args.version,
+    'edition': args.edition,
     'data': {'file': 'nxos_syslog.json', 'sha256': data_sha256, 'rows': len(rows)},
     'bugs': {'file': 'bugs/nxos-bugs-kb.json', 'sha256': bugs_sha256, 'n': bug_report['bugs_in_kb']},
     'psirt': {'file': 'psirt/psirt.json', 'sha256': psirt_sha256},
@@ -134,8 +147,41 @@ with tarfile.open(fileobj=buf, mode='w', format=tarfile.PAX_FORMAT) as tar:
         tar.addfile(ti, io.BytesIO(data))
 with open(build / 'model.tar.gz', 'wb') as f, gzip.GzipFile(fileobj=f, mode='wb', mtime=0, filename='') as gz:
     gz.write(buf.getvalue())
-print(f'Built build/model.tar.gz, version {args.version}, {len(catalog)} catalog entries, data sha256 {data_sha256[:12]}')
+print(f'Built {build.name}/model.tar.gz, edition {args.edition}, version {args.version}, '
+      f'{len(catalog)} catalog entries, data sha256 {data_sha256[:12]}')
+
+# 4. public edition: run the packaged model on the gate's sample logs and fail if any Cisco reference
+#    text (catalog explanation/action, guide snippet, Bug Search field) reaches an answer
+if args.edition == 'public':
+    sys.path.insert(0, str(build / 'model/code'))
+    import inference as pub                                   # the packaged copy
+    pm = pub.model_fn(str(build / 'model'))
+    samples = sorted((ROOT / 'tests/public').glob('*.txt'))
+    leaks = []
+
+    def walk(o, where):
+        if isinstance(o, dict):
+            if o.get('source') not in (None, 'curated') and (o.get('explanation') or o.get('action')):
+                leaks.append(f"{where}: reference text for {o.get('code')}")
+            if o.get('snippet'):
+                leaks.append(f"{where}: guide snippet")
+            for k in ('bst', 'symptoms', 'conditions', 'workaround', 'further'):
+                if o.get(k):
+                    leaks.append(f"{where}: Bug Search field {k}")
+            for v in o.values():
+                walk(v, where)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v, where)
+    for smp in samples:
+        res = pub.predict_fn(pub.input_fn(json.dumps({'text': smp.read_text(encoding='utf-8'), 'version': '9.3(9)'}),
+                                          'application/json'), pm)
+        walk(res, smp.name)
+    if not samples or leaks:
+        sys.exit(f'Public edition check FAILED: samples={len(samples)} leaks={leaks}')
+    print(f'Public edition check passed on {len(samples)} sample logs: no Cisco reference text in answers')
+
 gh_out = os.environ.get('GITHUB_OUTPUT')
 if gh_out:
     with open(gh_out, 'a') as f:
-        f.write(f'version={args.version}\n')
+        f.write(f'{"version" if args.edition == "internal" else "public_version"}={args.version}\n')

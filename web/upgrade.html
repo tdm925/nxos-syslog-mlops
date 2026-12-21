@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<!--EDITION-->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ariadna · Security &amp; config checks</title>
@@ -98,6 +99,11 @@
   .note { background: var(--warn-bg); color: var(--warn); padding: 8px 12px; border-radius: 8px; margin-top: 12px; font-size: 13px; }
   .cur { font-size: 11px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 99px; padding: 0 6px; }
   details.lines > summary { cursor: pointer; font-weight: 600; margin-top: 18px; }
+  .pubnote { display: none; margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: #fff7e6;
+    border: 1px solid #f0c36d; font-size: 13px; }
+  body.public .pubnote { display: block; }
+  body.public .keyrow { display: none; }
+  .files .example { margin-left: 8px; }
   footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
   footer a { color: var(--accent); }
   .bst.sir.crit { background: #7f1d1d; color: #fff; } .bst.sir.high { background: #c2410c; color: #fff; }
@@ -164,6 +170,9 @@
     <div><div class="brand">Ariadna<span class="platform">Cisco Nexus 9000 · NX-OS</span></div><h1>Security &amp; config checks</h1><div class="tag">running-config: which advisories apply · what an upgrade closes · basic config checks</div></div>
     <div class="nav"><a href="./">Log explainer →</a></div>
   </header>
+  <div class="pubnote"><b>Public demo.</b> Not an official Cisco tool. Do not paste passwords, keys, public IP
+    addresses or customer names: remove them first. The text is processed in memory and not stored; requests are
+    limited per IP address. Advisories link to the Cisco advisory pages.</div>
   <div class="row keyrow">
     <label for="key">API key</label>
     <input id="key" type="password" autocomplete="off" placeholder="your personal key">
@@ -174,7 +183,7 @@
   <textarea id="cfg" spellcheck="false"
     placeholder="Only 'feature' lines and some global and interface commands are read (see 'What is checked'). Nothing is stored. You can remove passwords, keys, addresses and the banner before pasting. Several devices: paste the configs one after another (each with its 'hostname# show run' line) or choose files below."></textarea>
   <div class="files">Or choose files, one or more devices (read in the browser and put into the box above, so you can check them before sending):<br>
-    <input id="files" type="file" multiple accept=".txt,.log,.cfg,.conf,text/plain"><label for="files" class="pick">Choose files…</label><span id="filecount"></span></div>
+    <input id="files" type="file" multiple accept=".txt,.log,.cfg,.conf,text/plain"><label for="files" class="pick">Choose files…</label><button type="button" id="example" class="pick example">Load an example</button><span id="filecount"></span></div>
   <details class="scope"><summary>What is checked, and what is not</summary>
     <p><b>Checked</b></p>
     <ul>
@@ -243,6 +252,16 @@
   var $ = function (id) { return document.getElementById(id); };
   var keyEl = $('key'), rememberEl = $('remember'), cfgEl = $('cfg'),
       goEl = $('go'), statusEl = $('status'), resultsEl = $('results'), filesEl = $('files');
+  // Public edition (window.ARIADNA_EDITION is set by the public stack): no API key, examples, data notice
+  var PUBLIC = window.ARIADNA_EDITION === 'public';
+  if (PUBLIC) document.body.classList.add('public');
+  function apiHeaders(key) {
+    var h = { 'Content-Type': 'application/json' };
+    if (key) h['x-api-key'] = key;
+    return h;
+  }
+  var EXAMPLE = "version 9.3(9)\nhostname LEAF-TEST-01\nfeature tacacs+\nfeature bgp\ntacacs-server host 192.0.2.10 key 7 XXXX\naaa group server tacacs+ TAC\n    server 192.0.2.10\naaa authentication login default group TAC none\nssh key rsa 1024\nsnmp-server community public group network-operator\nsnmp-server user mon network-operator auth XXXX\nntp server 192.0.2.20 use-vrf management\nvlan 10\n  vn-segment 10010\ninterface nve1\n  member vni 10010\n  member vni 10099\ninterface Vlan10\n  no shutdown\n  ip address 10.0.0.1/24\ninterface Ethernet1/1\n  no ip redirects\n  ip address 10.1.1.1/31\ninterface mgmt0\n  ip address 192.0.2.5/24\nline vty\n  access-class SSH-IN in";
+  $('example').addEventListener('click', function () { cfgEl.value = EXAMPLE; cfgEl.dispatchEvent(new Event('input')); });
   // a configuration handed over from the log page (same tab, session storage), used once
   try {
     var handed = sessionStorage.getItem('nxos-upgrade-cfg');
@@ -400,7 +419,7 @@
   function request(key, payload) {
     var body = JSON.stringify(payload);
     function call() {
-      return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': key }, body: body });
+      return fetch(API_URL, { method: 'POST', headers: apiHeaders(key), body: body });
     }
     return call().then(function (resp) {
       if (resp.ok || RETRY.indexOf(resp.status) === -1) return resp;
@@ -588,7 +607,7 @@
   goEl.addEventListener('click', function () {
     var key = keyEl.value.trim();
     if (looksLikeLog(allText())) { setStatus('', ''); resultsEl.innerHTML = logCard(); return; }
-    if (!key) { setStatus('err', 'Enter your API key.'); return; }
+    if (!key && !PUBLIC) { setStatus('err', 'Enter your API key.'); return; }
     var devs = collectDevices();
     if (devs.length > 50) { setStatus('err', 'Up to 50 devices at a time.'); return; }
     var noVer = devs.filter(function (d) { return !/^version\s+\d/m.test(d.text); }).length;
@@ -648,7 +667,7 @@
   }
   function sendFeedback(box, kind) {
     var key = keyEl.value.trim(), msg = box.querySelector('.fb-msg');
-    if (!key) { msg.textContent = 'Enter your API key first.'; return; }
+    if (!key && !PUBLIC) { msg.textContent = 'Enter your API key first.'; return; }
     var item = kind === 'correct' ? '' : box.querySelector('.fb-item').value.trim().replace(/[^A-Za-z0-9_.:()\/ +-]/g, '');
     var body = { page: box.getAttribute('data-page'), kind: kind,
                  model_version: box.getAttribute('data-mv').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40),
@@ -659,7 +678,7 @@
       if (c) body.comment = c.slice(0, 500);
     }
     msg.textContent = 'Sending…';
-    fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+    fetch(FEEDBACK_URL, { method: 'POST', headers: apiHeaders(key),
                           body: JSON.stringify(body) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return [r, j]; }); })
       .then(function (x) {

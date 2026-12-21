@@ -10,8 +10,8 @@
         "logs:DescribeMetricFilters"
       ],
       "Resource": [
-        "arn:aws:logs:eu-north-1:*:log-group:/aws/sagemaker/Endpoints/nxos-syslog",
-        "arn:aws:logs:eu-north-1:*:log-group:/aws/sagemaker/Endpoints/nxos-syslog:*"
+        "arn:aws:logs:eu-north-1:*:log-group:/aws/sagemaker/Endpoints/nxos-syslog*",
+        "arn:aws:logs:eu-north-1:*:log-group:/aws/sagemaker/Endpoints/nxos-syslog*:*"
       ]
     },
     {
@@ -80,7 +80,9 @@
       ],
       "Resource": [
         "arn:aws:logs:eu-north-1:*:log-group:/aws/apigateway/nxos-syslog-*",
-        "arn:aws:logs:eu-north-1:*:log-group:/aws/apigateway/nxos-syslog-*:*"
+        "arn:aws:logs:eu-north-1:*:log-group:/aws/apigateway/nxos-syslog-*:*",
+        "arn:aws:logs:eu-north-1:*:log-group:/aws/sagemaker/Endpoints/nxos-syslog-public",
+        "arn:aws:logs:eu-north-1:*:log-group:/aws/sagemaker/Endpoints/nxos-syslog-public:*"
       ]
     },
     {

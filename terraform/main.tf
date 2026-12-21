@@ -1,9 +1,10 @@
 data "aws_caller_identity" "current" {}
 
 locals {
-  name        = "nxos-syslog"
+  internal    = var.edition == "internal"
+  name        = local.internal ? "nxos-syslog" : "nxos-syslog-public"
   model_key   = "models/${var.model_version}/model.tar.gz"
-  artifact    = "${path.module}/../build/model.tar.gz"
+  artifact    = "${path.module}/../${local.internal ? "build" : "build-public"}/model.tar.gz"
   name_suffix = replace(var.model_version, "/[^a-zA-Z0-9-]/", "-")
 
   container_env = {

@@ -42,11 +42,19 @@ resource "aws_cloudwatch_metric_alarm" "invocation_errors" {
 # AWS/SageMaker and AWS/ApiGateway metrics are sent by the services themselves and cost nothing.
 
 locals {
-  metrics_ns = "NXOS-Syslog"
+  metrics_ns = local.internal ? "NXOS-Syslog" : "NXOS-Syslog-Public"
   # the SageMaker container writes stdout here; inference.py adds one JSON line of counts per request
   model_log_group = "/aws/sagemaker/Endpoints/${aws_sagemaker_endpoint.this.name}"
   endpoint_dims   = { EndpointName = aws_sagemaker_endpoint.this.name, VariantName = "AllTraffic" }
   api_dims        = { ApiName = aws_api_gateway_rest_api.this.name, Stage = aws_api_gateway_stage.v1.stage_name }
+}
+
+# Public stack: create the endpoint log group up front, so the metric filters below have a group to
+# attach to before the first request (the internal group was created by SageMaker long ago).
+resource "aws_cloudwatch_log_group" "model_public" {
+  count             = local.internal ? 0 : 1
+  name              = "/aws/sagemaker/Endpoints/${local.name}"
+  retention_in_days = 30
 }
 
 resource "aws_sns_topic" "alerts" {
@@ -64,6 +72,7 @@ resource "aws_sns_topic_subscription" "alerts_email" {
 resource "aws_cloudwatch_log_metric_filter" "requests" {
   name           = "${local.name}-requests"
   log_group_name = local.model_log_group
+  depends_on     = [aws_cloudwatch_log_group.model_public]
   pattern        = "{ $.nxos_metrics = 1 }"
   metric_transformation {
     namespace = local.metrics_ns
@@ -76,6 +85,7 @@ resource "aws_cloudwatch_log_metric_filter" "requests" {
 resource "aws_cloudwatch_log_metric_filter" "records" {
   name           = "${local.name}-records"
   log_group_name = local.model_log_group
+  depends_on     = [aws_cloudwatch_log_group.model_public]
   pattern        = "{ ($.nxos_metrics = 1) && ($.mode = \"log\") }"
   metric_transformation {
     namespace = local.metrics_ns
@@ -88,6 +98,7 @@ resource "aws_cloudwatch_log_metric_filter" "records" {
 resource "aws_cloudwatch_log_metric_filter" "needs_review" {
   name           = "${local.name}-needs-review"
   log_group_name = local.model_log_group
+  depends_on     = [aws_cloudwatch_log_group.model_public]
   pattern        = "{ ($.nxos_metrics = 1) && ($.mode = \"log\") }"
   metric_transformation {
     namespace = local.metrics_ns
@@ -100,6 +111,7 @@ resource "aws_cloudwatch_log_metric_filter" "needs_review" {
 resource "aws_cloudwatch_log_metric_filter" "upgrade_checks" {
   name           = "${local.name}-upgrade-checks"
   log_group_name = local.model_log_group
+  depends_on     = [aws_cloudwatch_log_group.model_public]
   pattern        = "{ ($.nxos_metrics = 1) && ($.mode = \"upgrade\") }"
   metric_transformation {
     namespace = local.metrics_ns

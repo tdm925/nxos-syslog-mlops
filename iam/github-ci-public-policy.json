@@ -1,0 +1,43 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WafForPublicStage",
+      "Effect": "Allow",
+      "Action": [
+        "wafv2:CreateWebACL",
+        "wafv2:GetWebACL",
+        "wafv2:UpdateWebACL",
+        "wafv2:DeleteWebACL",
+        "wafv2:AssociateWebACL",
+        "wafv2:DisassociateWebACL",
+        "wafv2:TagResource",
+        "wafv2:UntagResource",
+        "wafv2:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:wafv2:eu-north-1:*:regional/webacl/nxos-syslog-*/*",
+        "arn:aws:apigateway:eu-north-1::/restapis/*/stages/*"
+      ]
+    },
+    {
+      "Sid": "WafLookups",
+      "Effect": "Allow",
+      "Action": [
+        "wafv2:GetWebACLForResource",
+        "wafv2:ListWebACLs",
+        "wafv2:ListResourcesForWebACL",
+        "wafv2:CheckCapacity"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ApiGatewayWafLink",
+      "Effect": "Allow",
+      "Action": [
+        "apigateway:SetWebACL"
+      ],
+      "Resource": "arn:aws:apigateway:eu-north-1::/restapis/*/stages/*"
+    }
+  ]
+}

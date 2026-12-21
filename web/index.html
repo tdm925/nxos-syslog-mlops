@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<!--EDITION-->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ariadna · Log explainer</title>
@@ -95,6 +96,11 @@
   .theme .more { margin-top: 4px; font-size: 13px; }
   .theme .more summary { cursor: pointer; color: var(--accent); }
   .theme .more .full { margin-top: 4px; }
+  .pubnote { display: none; margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: #fff7e6;
+    border: 1px solid #f0c36d; font-size: 13px; }
+  body.public .pubnote { display: block; }
+  body.public .keyrow { display: none; }
+  .files .example { margin-left: 8px; }
   .acts { margin-top: 12px; }
   .tl { margin-top: 14px; }
   .tl svg { width: 100%; height: auto; display: block; }
@@ -153,6 +159,10 @@
     <div><div class="brand">Ariadna<span class="platform">Cisco Nexus 9000 · NX-OS</span></div><h1>Log explainer</h1><div class="tag">syslog, OBFL and kernel logs · related Cisco bugs</div></div>
     <div class="nav"><a href="upgrade">Security &amp; config checks →</a></div>
   </header>
+  <div class="pubnote"><b>Public demo.</b> Not an official Cisco tool. Do not paste passwords, keys, public IP
+    addresses or customer names: remove them first. The text is processed in memory and not stored; requests are
+    limited per IP address. Cisco message texts are not shown here: each message links to the Cisco System Messages
+    Reference.</div>
   <div class="row keyrow">
     <label for="key">API key</label>
     <input id="key" type="password" autocomplete="off" placeholder="your personal key">
@@ -163,7 +173,7 @@
   <textarea id="lines" spellcheck="false"
     placeholder="Tip: replace customer IP addresses and device names before pasting. They are not needed for matching."></textarea>
   <div class="files">Or choose log files (read in the browser and put into the box above, so you can check them before sending):<br>
-    <input id="files" type="file" multiple accept=".txt,.log,text/plain"><label for="files" class="pick">Choose files…</label><span id="filecount"></span></div>
+    <input id="files" type="file" multiple accept=".txt,.log,text/plain"><label for="files" class="pick">Choose files…</label><button type="button" id="example" class="pick example">Load an example</button><span id="filecount"></span></div>
 
   <div class="row device">
     <div><label for="ver">NX-OS version (for related bugs)</label>
@@ -195,7 +205,7 @@
   <footer>"Needs review" means no close match was found. Check the Cisco documentation.
     "Curated" texts are written for this tool (mcelog, kernel machine-check errors, status messages), not taken from Cisco.<br>
     Linux kernel lines are not matched to the Cisco catalog: they are grouped by kernel level, machine-check errors are decoded.<br>
-    Related bugs: Nexus 9000 NX-OS release notes 9.3, 10.2, 10.6 and manual checks in Cisco Bug Search Tool, Dec 2026.<br>
+    <span id="bugsrc">Related bugs: Nexus 9000 NX-OS release notes 9.3, 10.2, 10.6 and manual checks in Cisco Bug Search Tool, Dec 2026.</span><br>
     Security advisories: Cisco PSIRT openVuln API (Cisco Software Checker), Nexus 9000.<br>
     How it works: <a href="https://github.com/tdm925/nxos-syslog-mlops" target="_blank" rel="noopener">github.com/tdm925/nxos-syslog-mlops</a></footer>
 </main>
@@ -208,6 +218,19 @@
   var $ = function (id) { return document.getElementById(id); };
   var keyEl = $('key'), rememberEl = $('remember'), linesEl = $('lines'),
       goEl = $('go'), statusEl = $('status'), resultsEl = $('results'), countEl = $('count');
+  // Public edition (window.ARIADNA_EDITION is set by the public stack): no API key, examples, data notice
+  var PUBLIC = window.ARIADNA_EDITION === 'public';
+  if (PUBLIC) document.body.classList.add('public');
+  function apiHeaders(key) {
+    var h = { 'Content-Type': 'application/json' };
+    if (key) h['x-api-key'] = key;
+    return h;
+  }
+  var EXAMPLE = "LEAF-TEST-01# show logging logfile | include \"Jan 16 14:5\"\n2026 Jan 16 14:50:20.100 LEAF-TEST-01 %ETHPORT-5-IF_DOWN_LINK_FAILURE: Interface Ethernet1/49 is down (Link failure)\n2026 Jan 16 14:50:20.120 LEAF-TEST-01 %ETH_PORT_CHANNEL-5-PORT_DOWN: port-channel10: Ethernet1/49 is down\n2026 Jan 16 14:50:20.130 LEAF-TEST-01 %ETHPORT-5-IF_DOWN_PORT_CHANNEL_MEMBERS_DOWN: Interface port-channel10 is down (No operational members)\n2026 Jan 16 14:51:20.100 LEAF-TEST-01 %L2FM-2-L2FM_MAC_FLAP_DISABLE_LEARN: Disabling learning in vlan 2000 for 120s due to too many mac moves\n2026 Jan 16 14:51:29.916 LEAF-TEST-01 hmm: (TEST-VRF) [IPv4] Detected a potential duplicate host 192.0.2.34/32\n2026 Jan 16 14:51:38.472 LEAF-TEST-01 %L2RIB-2-L2RIB_DUPLICATE_HOST_DURING_LOCAL_UPDATE_VNI: Detected duplicate host MAC 0050.56aa.0001 in topology: 2000 during local update\n2026 Jan 16 14:51:40.000 LEAF-TEST-01 %L2RIB-2-L2RIB_DUPLICATE_HOST_DURING_REMOTE_UPDATE: Detected duplicate host MAC 0050.56aa.0002 in topology: 2001 during remote update\n2026 Jan 16 14:51:41.000 LEAF-TEST-01 %L2RIB-2-L2RIB_UNFREEZE_LIMIT_HIT_MAC_PERMANENTLY_FROZEN: Unfreeze limit (3) hit, MAC 0050.56aa.0001 in topology: 2000 is permanently frozen\n2026 Jan 16 14:52:03.000 LEAF-TEST-01 %OSPF-5-ADJCHANGE: ospf-1 [1234] Nbr 192.0.2.1 on Vlan10 went DOWN\n2026 Jan 16 14:53:20.200 LEAF-TEST-01 %L2FM-2-L2FM_MAC_FLAP_RE_ENABLE_LEARN: Re-enabling learning in vlan 2000\n2026 Jan 16 14:54:10.000 LEAF-TEST-01 %AUTHPRIV-3-SYSTEM_MSG: pam_aaa:Authentication failed for user admin from 192.0.2.99 - sshd[12345]\n2026 Jan 16 14:56:41.300 LEAF-TEST-01 %ETHPORT-5-IF_UP: Interface Ethernet1/49 is up in mode trunk\n2026 Jan 16 14:56:41.400 LEAF-TEST-01 %ETH_PORT_CHANNEL-5-PORT_UP: port-channel10: Ethernet1/49 is up\n2026 Jan 16 14:56:41.500 LEAF-TEST-01 %ETHPORT-5-IF_UP: Interface port-channel10 is up in mode trunk";
+  if (PUBLIC) {
+    $('bugsrc').textContent = 'Related bugs: Nexus 9000 NX-OS release notes 9.3, 10.2, 10.6 (public release notes; check the current status in Cisco Bug Search).';
+  }
+  $('example').addEventListener('click', function () { linesEl.value = EXAMPLE; linesEl.dispatchEvent(new Event('input')); });
 
   function store(fn) { try { return fn(window.localStorage); } catch (e) { return null; } }
   var saved = store(function (s) { return s.getItem(KEY_STORE); });
@@ -451,7 +474,7 @@
               : 'similar text, confidence ' + Number(r.confidence).toFixed(2);
       var alt = others.length ? '<details><summary>Other candidates</summary><ul>' +
         others.map(function (o) {
-          return '<li><span class="code">' + esc(o.code) + '</span>: ' + esc(o.explanation) + '</li>';
+          return '<li><span class="code">' + esc(o.code) + '</span>' + (o.explanation ? ': ' + esc(o.explanation) : '') + '</li>';
         }).join('') + '</ul></details>' : '';
       return '<div class="card">' +
         '<div class="input">' + esc(r.input) + '</div>' +
@@ -460,8 +483,13 @@
         (r.needs_review ? '<span class="review">needs review</span>' : '') +
         (best.source === 'curated' ? '<span class="cur">curated</span>' : '') +
         '<span class="meta">' + esc(how) + ' · ' + esc(best.source) + '</span></div>' +
-        '<dl><dt>Why</dt><dd>' + esc(best.explanation) + '</dd>' +
-        '<dt>Do</dt><dd>' + esc(best.action) + '</dd></dl>' + alt + '</div>';
+        (best.ref && !best.explanation
+          // public edition: the Cisco text is not shown here, only where to read it
+          ? '<dl><dt>Message</dt><dd>' + esc(best.message) + '</dd><dt>Cisco</dt><dd>Explanation and recommended action: ' +
+            '<a href="' + esc(best.ref) + '" target="_blank" rel="noopener">' + esc(best.ref_title) + '</a>, search for ' +
+            '<span class="code">' + esc(best.code) + '</span></dd></dl>'
+          : '<dl><dt>Why</dt><dd>' + esc(best.explanation) + '</dd>' +
+            '<dt>Do</dt><dd>' + esc(best.action) + '</dd></dl>') + alt + '</div>';
     }).join('');
     var codes = [];
     (data.results || []).forEach(function (r) {
@@ -493,7 +521,7 @@
 
   goEl.addEventListener('click', function () {
     var key = keyEl.value.trim(), lines = getLines();
-    if (!key) { setStatus('err', 'Enter your API key.'); return; }
+    if (!key && !PUBLIC) { setStatus('err', 'Enter your API key.'); return; }
     if (!lines.length) { setStatus('err', 'Paste at least one syslog line.'); return; }
     store(function (s) { rememberEl.checked ? s.setItem(KEY_STORE, key) : s.removeItem(KEY_STORE); });
 
@@ -503,7 +531,7 @@
     function call() {
       return fetch(API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+        headers: apiHeaders(key),
         body: body
       });
     }
@@ -547,7 +575,7 @@
   }
   function sendFeedback(box, kind) {
     var key = keyEl.value.trim(), msg = box.querySelector('.fb-msg');
-    if (!key) { msg.textContent = 'Enter your API key first.'; return; }
+    if (!key && !PUBLIC) { msg.textContent = 'Enter your API key first.'; return; }
     var item = kind === 'correct' ? '' : box.querySelector('.fb-item').value.trim().replace(/[^A-Za-z0-9_.:()\/ +-]/g, '');
     var body = { page: box.getAttribute('data-page'), kind: kind,
                  model_version: box.getAttribute('data-mv').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40),
@@ -558,7 +586,7 @@
       if (c) body.comment = c.slice(0, 500);
     }
     msg.textContent = 'Sending…';
-    fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+    fetch(FEEDBACK_URL, { method: 'POST', headers: apiHeaders(key),
                           body: JSON.stringify(body) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return [r, j]; }); })
       .then(function (x) {

@@ -104,7 +104,48 @@ def predict_fn(req, model):
     """Answer the request and write one line of counts to the container log (CloudWatch metric filters read it)."""
     t0 = time.perf_counter()
     res = _predict(req, model)
+    if model['meta'].get('edition') == 'public':
+        res = public_view(res)
     log_metrics(req, res, (time.perf_counter() - t0) * 1000)
+    return res
+
+
+SMR_LIST = ('https://www.cisco.com/c/en/us/support/switches/nexus-9000-series-switches/'
+            'products-system-message-guides-list.html')
+
+
+def _smr_title(source):
+    """'nxos-routing-10.4(4)M' -> 'NX-OS System Routing Messages Reference, Release 10.4(4)M'"""
+    m = re.match(r'nxos-(routing-)?(.+)$', source or '')
+    if not m:
+        return 'Cisco NX-OS System Messages Reference'
+    return f"NX-OS System {'Routing ' if m.group(1) else ''}Messages Reference, Release {m.group(2)}"
+
+
+def public_view(res):
+    """Public edition: keep our own texts (curated rules, themes, advice), facts (code, severity, message format,
+    counts, times), bugs from release notes and advisories; replace Cisco System Messages Reference texts with a
+    link to the reference and drop guide snippets (the guide link and section stay)."""
+    def strip(e):
+        if e.get('source') != 'curated' and (e.get('explanation') or e.get('action')):
+            e['explanation'], e['action'] = '', ''
+            e['ref'], e['ref_title'] = SMR_LIST, _smr_title(e.get('source'))
+    for r in res.get('results') or []:
+        for e in r.get('results') or []:
+            strip(e)
+    s = res.get('summary') or {}
+    for g in s.get('groups') or []:
+        strip(g)
+    s['actions'] = [a for a in s.get('actions') or [] if a.get('source') == 'curated']
+    for t in s.get('themes') or []:
+        for d in t.get('docs') or []:
+            d['snippet'] = ''
+    if s:
+        s['edition'] = 'public'
+        s.setdefault('notes', []).append(
+            'Public edition: the Cisco explanation and recommended action of each message are in the Cisco '
+            'System Messages Reference (linked per message). Bugs come from public release notes; check the '
+            'current status in Cisco Bug Search.')
     return res
 
 

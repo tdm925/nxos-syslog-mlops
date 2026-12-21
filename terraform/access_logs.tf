@@ -8,8 +8,10 @@ resource "aws_cloudwatch_log_group" "api_access" {
 }
 
 # API Gateway writes to CloudWatch Logs through one role per account and region ("account settings").
+# Internal stack only: the setting is one per account and region, the public stack uses it too.
 resource "aws_iam_role" "apigw_cloudwatch" {
-  name = "${local.name}-apigw-cloudwatch"
+  count = local.internal ? 1 : 0
+  name  = "${local.name}-apigw-cloudwatch"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -21,12 +23,14 @@ resource "aws_iam_role" "apigw_cloudwatch" {
 }
 
 resource "aws_iam_role_policy_attachment" "apigw_cloudwatch" {
-  role       = aws_iam_role.apigw_cloudwatch.name
+  count      = local.internal ? 1 : 0
+  role       = aws_iam_role.apigw_cloudwatch[0].name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs"
 }
 
 resource "aws_api_gateway_account" "this" {
-  cloudwatch_role_arn = aws_iam_role.apigw_cloudwatch.arn
+  count               = local.internal ? 1 : 0
+  cloudwatch_role_arn = aws_iam_role.apigw_cloudwatch[0].arn
   depends_on          = [aws_iam_role_policy_attachment.apigw_cloudwatch]
 }
 
@@ -60,7 +64,7 @@ resource "aws_api_gateway_method" "check_post" {
   resource_id      = aws_api_gateway_resource.check.id
   http_method      = "POST"
   authorization    = "NONE"
-  api_key_required = true
+  api_key_required = local.internal
 }
 
 resource "aws_api_gateway_integration" "check_post" {
@@ -96,4 +100,22 @@ resource "aws_api_gateway_integration_response" "check" {
   status_code       = aws_api_gateway_method_response.check[each.key].status_code
   selection_pattern = each.value.pattern
   depends_on        = [aws_api_gateway_integration.check_post]
+}
+
+# count was added to these when the public edition appeared: keep the internal objects, only rename
+moved {
+  from = aws_iam_role.apigw_cloudwatch
+  to   = aws_iam_role.apigw_cloudwatch[0]
+}
+moved {
+  from = aws_iam_role_policy_attachment.apigw_cloudwatch
+  to   = aws_iam_role_policy_attachment.apigw_cloudwatch[0]
+}
+moved {
+  from = aws_api_gateway_account.this
+  to   = aws_api_gateway_account.this[0]
+}
+moved {
+  from = aws_api_gateway_usage_plan.colleagues
+  to   = aws_api_gateway_usage_plan.colleagues[0]
 }

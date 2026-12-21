@@ -40,3 +40,23 @@ variable "budget_email" {
   type        = string
   sensitive   = true # hidden in plan output: CI logs of a public repo are public
 }
+
+variable "edition" {
+  description = <<-EOT
+    internal = colleagues' service (API keys, full Cisco reference texts).
+    public   = open site: no API key, Cisco reference texts replaced by links, WAF rate limit per IP.
+    Each edition has its own Terraform state (backend key) and its own resources (name prefix).
+  EOT
+  type    = string
+  default = "internal"
+  validation {
+    condition     = contains(["internal", "public"], var.edition)
+    error_message = "edition must be internal or public."
+  }
+}
+
+variable "public_rate_per_ip" {
+  description = "Public edition: requests per IP in any 5 minutes before WAF blocks it (minimum 10)"
+  type        = number
+  default     = 100
+}

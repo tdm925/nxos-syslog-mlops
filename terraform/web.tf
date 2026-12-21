@@ -16,11 +16,19 @@ resource "aws_s3_bucket_public_access_block" "web" {
   restrict_public_buckets = true
 }
 
+# The pages are the same files for both editions; the public stack marks them with one line in <head>,
+# which switches the page to the open variant (no API key field, examples, data notice).
+locals {
+  edition_tag = local.internal ? "" : "<script>window.ARIADNA_EDITION = 'public';</script>"
+  page_index  = replace(file("${path.module}/../web/index.html"), "<!--EDITION-->", local.edition_tag)
+  page_check  = replace(file("${path.module}/../web/upgrade.html"), "<!--EDITION-->", local.edition_tag)
+}
+
 resource "aws_s3_object" "index" {
   bucket       = aws_s3_bucket.web.id
   key          = "index.html"
-  source       = "${path.module}/../web/index.html"
-  etag         = filemd5("${path.module}/../web/index.html")
+  content      = local.page_index
+  etag         = md5(local.page_index)
   content_type = "text/html; charset=utf-8"
 }
 
@@ -28,8 +36,8 @@ resource "aws_s3_object" "index" {
 resource "aws_s3_object" "upgrade" {
   bucket       = aws_s3_bucket.web.id
   key          = "upgrade.html"
-  source       = "${path.module}/../web/upgrade.html"
-  etag         = filemd5("${path.module}/../web/upgrade.html")
+  content      = local.page_check
+  etag         = md5(local.page_check)
   content_type = "text/html; charset=utf-8"
 }
 

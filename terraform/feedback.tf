@@ -82,7 +82,7 @@ resource "aws_api_gateway_method" "feedback_post" {
   resource_id          = aws_api_gateway_resource.feedback.id
   http_method          = "POST"
   authorization        = "NONE"
-  api_key_required     = true # same keys and usage plan as /match
+  api_key_required     = local.internal # same keys and usage plan as /match (public: open, WAF-limited)
   request_validator_id = aws_api_gateway_request_validator.body.id
   request_models       = { "application/json" = aws_api_gateway_model.feedback.name }
 }

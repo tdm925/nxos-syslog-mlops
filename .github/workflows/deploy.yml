@@ -14,6 +14,7 @@ on:
       - "terraform/**"
       - "web/**"
       - "requirements.txt"
+      - "tests/**"
       - ".github/workflows/**"
   workflow_dispatch:
   schedule:
@@ -163,3 +164,42 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/draft_advisory_rules.py --issues
+
+      # ---------- public edition: same code and data, its own build, state and resources ----------
+      - name: Public edition - build (Cisco reference texts replaced by links, checked on sample logs)
+        id: build_public
+        run: python scripts/package_model.py --version auto --edition public
+
+      - name: Public edition - Terraform init (own state file)
+        working-directory: terraform
+        run: terraform init -input=false -reconfigure -backend-config="key=nxos-syslog-public/terraform.tfstate"
+
+      - name: Public edition - Terraform plan
+        working-directory: terraform
+        env:
+          TF_VAR_edition: public
+          TF_VAR_model_version: ${{ steps.build_public.outputs.public_version }}
+          TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
+        run: terraform plan -input=false -out=tfplan-public
+
+      - name: Public edition - Terraform apply
+        working-directory: terraform
+        run: terraform apply -input=false tfplan-public
+
+      - name: Public edition - smoke test (no API key, no Cisco reference text in the answer)
+        working-directory: terraform
+        env:
+          EXPECTED: ${{ steps.build_public.outputs.public_version }}
+        run: |
+          url=$(terraform output -raw api_url)
+          echo "Public URL: ${url%match}"
+          body='{"text": "2026 Apr  5 20:28:50.130 CI-SMOKE %ETHPORT-5-IF_DOWN_LINK_FAILURE: Interface Ethernet1/1 is down (Link failure)", "k": 1}'
+          for i in 1 2 3 4 5; do
+            resp=$(curl -s -m 30 -X POST "$url" -H "Content-Type: application/json" -d "$body") && \
+              echo "$resp" | jq -e --arg v "$EXPECTED" \
+                '.model_version == $v and .results[0].results[0].code == "ETHPORT-5-IF_DOWN_LINK_FAILURE"
+                 and .results[0].results[0].explanation == "" and (.results[0].results[0].ref | startswith("https://www.cisco.com/"))' \
+              && { echo "Public smoke test passed: model $EXPECTED"; exit 0; }
+            echo "Attempt $i failed (cold start?), retrying in 20 s"; sleep 20
+          done
+          echo "Public smoke test FAILED"; echo "$resp" | head -c 500; exit 1

@@ -18,5 +18,8 @@ feedback/
 # Cisco guides index (scripts/build_docs_index.py): Cisco text, private bucket only
 data/docs_index.json.gz
 
+# public edition model artifact
+build-public/
+
 # delivery archives
 *.zip

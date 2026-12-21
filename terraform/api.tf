@@ -69,7 +69,7 @@ resource "aws_api_gateway_method" "match_post" {
   resource_id      = aws_api_gateway_resource.match.id
   http_method      = "POST"
   authorization    = "NONE"
-  api_key_required = true
+  api_key_required = local.internal # public edition: open, limited by WAF (public.tf)
 }
 
 resource "aws_api_gateway_integration" "match_post" {
@@ -200,7 +200,8 @@ resource "aws_api_gateway_stage" "v1" {
 
 # --- keys + limits ---
 resource "aws_api_gateway_usage_plan" "colleagues" {
-  name = "${local.name}-colleagues"
+  count = local.internal ? 1 : 0
+  name  = "${local.name}-colleagues"
 
   api_stages {
     api_id = aws_api_gateway_rest_api.this.id
@@ -219,7 +220,7 @@ resource "aws_api_gateway_usage_plan" "colleagues" {
 }
 
 resource "aws_api_gateway_api_key" "user" {
-  for_each = toset(var.api_users)
+  for_each = local.internal ? toset(var.api_users) : toset([])
   name     = "${local.name}-${each.key}"
 }
 
@@ -227,7 +228,7 @@ resource "aws_api_gateway_usage_plan_key" "user" {
   for_each      = aws_api_gateway_api_key.user
   key_id        = each.value.id
   key_type      = "API_KEY"
-  usage_plan_id = aws_api_gateway_usage_plan.colleagues.id
+  usage_plan_id = aws_api_gateway_usage_plan.colleagues[0].id
 }
 
 output "api_url" {
