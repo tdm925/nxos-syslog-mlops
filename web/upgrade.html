@@ -237,8 +237,9 @@
 <script>
 (function () {
   var KEY_STORE = 'nxos-syslog-api-key';     // shared with the log explainer page (same origin)
-  // This page is GET /v1/upgrade; the API is POST /v1/match on the same stage
-  var API_URL = window.API_URL || (location.origin + location.pathname.replace(/\/upgrade\/?$/, '/') + 'match');
+  // This page is GET /v1/upgrade; the API is POST /v1/check on the same stage (the same model as /v1/match;
+  // a path of its own so that the access log counts config checks apart from log explanations)
+  var API_URL = window.API_URL || (location.origin + location.pathname.replace(/\/upgrade\/?$/, '/') + 'check');
   var $ = function (id) { return document.getElementById(id); };
   var keyEl = $('key'), rememberEl = $('remember'), cfgEl = $('cfg'),
       goEl = $('go'), statusEl = $('status'), resultsEl = $('results'), filesEl = $('files');
@@ -628,7 +629,7 @@
     }).finally(function () { goEl.disabled = false; });
   });
   // ---------- feedback: POST /feedback, short fields only (no log or config text) ----------
-  var FEEDBACK_URL = API_URL.replace(/match$/, 'feedback');
+  var FEEDBACK_URL = API_URL.replace(/(match|check)$/, 'feedback');
   var FB_KINDS = [['wrong_explanation', 'Wrong explanation or advice'], ['wrong_bug', 'Wrong or missing bug'],
                   ['wrong_advisory', 'Wrong advisory status'], ['missed_problem', 'A problem was missed'], ['other', 'Other']];
   function feedbackBox(page, modelVersion, nxosVersion, items) {

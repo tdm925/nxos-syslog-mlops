@@ -1,7 +1,8 @@
 # ---------- Public API for colleagues: API Gateway (REST) -> SageMaker runtime ----------
 # No Lambda: API Gateway calls InvokeEndpoint itself, using the role below.
 # Access: one API key per user (x-api-key header) + usage plan limits.
-# Request bodies are not logged anywhere (no execution/access logging on the stage).
+# Request bodies are not logged anywhere: the stage has an access log (who, which path, status),
+# no execution logging (access_logs.tf).
 
 variable "api_users" {
   description = "One API key is created per name"
@@ -162,6 +163,10 @@ resource "aws_api_gateway_deployment" "this" {
       aws_api_gateway_integration.feedback_post.request_templates,
       aws_api_gateway_integration_response.feedback_ok.response_templates,
       aws_api_gateway_integration_response.feedback_error.selection_pattern,
+      aws_api_gateway_resource.check.path_part,
+      aws_api_gateway_method.check_post.api_key_required,
+      aws_api_gateway_integration.check_post.uri,
+      [for k, v in aws_api_gateway_integration_response.check : v.selection_pattern],
     ]))
   }
 
@@ -174,6 +179,21 @@ resource "aws_api_gateway_stage" "v1" {
   rest_api_id   = aws_api_gateway_rest_api.this.id
   deployment_id = aws_api_gateway_deployment.this.id
   stage_name    = "v1"
+
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.api_access.arn
+    format = jsonencode({
+      requestId = "$context.requestId"
+      time      = "$context.requestTime"
+      apiKeyId  = "$context.identity.apiKeyId"
+      method    = "$context.httpMethod"
+      path      = "$context.resourcePath"
+      status    = "$context.status"
+      latencyMs = "$context.responseLatency"
+      bytesOut  = "$context.responseLength"
+    })
+  }
+  depends_on = [aws_api_gateway_account.this]
 }
 
 # --- keys + limits ---

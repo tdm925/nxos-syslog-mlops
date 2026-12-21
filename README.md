@@ -126,6 +126,7 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 | `src/matcher.py` | the model |
 | `src/summarize.py` | splits a pasted fragment into records (wrapped, glued, CLI prompts, kernel lines), curated rules (mcelog, machine-check decode, status messages), rule-based summary |
 | `src/advisories.py` | which security advisories apply to a switch, from its configuration: one rule per advisory, from its "Vulnerable Products" section; configuration findings |
+| `terraform/access_logs.tf` | API Gateway access log (who, path, status; no bodies), the account role for it, `POST /check`, saved Logs Insights query |
 | `src/docs.py` | Cisco guide references per summary theme: TF-IDF over the pages of 8 NX-OS guides per release train (9.3/10.2/10.6), theme → preferred guides, returns guide, section, page, link and a 1–2 sentence snippet |
 | `scripts/build_docs_index.py` | downloads the guides listed in `docs/sources.json` from cisco.com, splits them into pages, writes `data/docs_index.json.gz` (private bucket, not in git) |
 | `docs/sources.json` | list of the guides used (titles and cisco.com links only) |
@@ -220,10 +221,21 @@ returns `upgrade` (`new_in_target`: advisories listed for the target but not for
 `not_applicable`), the reason, a mitigation where one exists and whether the target release fixes it.
 Only `feature` lines and a few global commands are read; the configuration is not stored or logged.
 One key per user (`api_users`), per-key limits: 2 req/s, 500 req/day. Request bodies are not logged.
+The Security & config checks page posts to `POST /check`: the same endpoint and body as `/match`, a path of its
+own only so that usage can be counted per page.
 
 ```powershell
 terraform output -json api_keys   # keys are in state: never commit terraform.tfstate
 ```
+
+### Usage per user
+
+The stage writes an access log (`/aws/apigateway/nxos-syslog-access`, kept 90 days): request id, time,
+API key id, method, path (`/match` = log explanations, `/check` = config checks, one request per device;
+`/feedback`), status, latency, response size. No bodies, no client IP.
+CloudWatch → Logs Insights → Saved queries → `nxos-syslog/usage-by-user` gives requests per key id and path;
+`terraform output api_key_ids` maps key ids to user names. Requests per key per day without the path:
+API Gateway → Usage plans → `nxos-syslog-colleagues` → API keys → Usage.
 
 ## Cost notes
 
@@ -294,8 +306,8 @@ terraform output -json api_keys   # keys are in state: never commit terraform.tf
   forwarded e-mail, the real code hidden in `<<%CODE>>`, "power supply ok" counted as a problem, kernel
   boot lines matched to random catalog entries. Each fix now has a gate test built from that fragment.
 - The first request after a pause sometimes failed with HTTP 400 at API Gateway while SageMaker metrics
-  showed no error. The page now retries once after 3 s and shows the server's error text; an API Gateway
-  access log (status codes only, no bodies) would show where it fails.
+  showed no error. The page now retries once after 3 s and shows the server's error text; the API Gateway
+  access log (status codes only, no bodies, added Dec 2026) shows where it fails.
 
 - First CI run: `Could not assume role with OIDC: Not authorized to perform sts:AssumeRoleWithWebIdentity`.
   Repositories created after July 15, 2026 get an immutable `sub` claim with numeric owner and repo IDs
