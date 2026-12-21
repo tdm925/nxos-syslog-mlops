@@ -354,6 +354,11 @@
   var BUG_STATUS = {
     affects_fixed_later: ['fixlater', function (b) { return 'affects you · fixed in ' + b.fixed_in; }],
     possibly_open: ['open', function () { return 'possibly open in this version'; }],
+    // public edition (no Bug Search data): what the release notes say, not a verdict for your version
+    listed_open: ['open', function (b) {
+      var o = (b.open_in || []).slice(-3);
+      return 'listed as open in release notes' + (o.length ? ' (' + o.join(', ') + ')' : '') + ' · fix version: see Bug Search';
+    }],
     terminated: ['term', function () { return 'closed by Cisco without a fix'; }],
     known_issue: ['known', function () { return 'known issue'; }]
   };

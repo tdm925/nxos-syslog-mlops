@@ -21,5 +21,8 @@ data/docs_index.json.gz
 # public edition model artifact
 build-public/
 
+# Lambda zip built by terraform
+terraform/.build/
+
 # delivery archives
 *.zip

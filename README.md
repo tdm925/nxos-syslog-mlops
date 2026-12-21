@@ -126,6 +126,7 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 | `src/matcher.py` | the model |
 | `src/summarize.py` | splits a pasted fragment into records (wrapped, glued, CLI prompts, kernel lines), curated rules (mcelog, machine-check decode, status messages), rule-based summary |
 | `src/advisories.py` | which security advisories apply to a switch, from its configuration: one rule per advisory, from its "Vulnerable Products" section; configuration findings |
+| `terraform/warmup.tf`, `lambda/warmup.py` | keep-warm: EventBridge Scheduler → Lambda → `{"warmup": true}` to the endpoint every 5 minutes, round the clock; the model answers without work or metrics |
 | `terraform/public.tf` | public edition only: stage throttling, WAF rate limit per IP |
 | `tests/public/*.txt` | synthetic logs used to check that the public build shows no Cisco reference text |
 | `terraform/access_logs.tf` | API Gateway access log (who, path, status; no bodies), the account role for it, `POST /check`, saved Logs Insights query |
@@ -269,6 +270,9 @@ How it is built and deployed:
   for the first 2 months after the first SageMaker resource is created.
 - The budget alerts at 50% of the limit (actual) and 100% (forecast).
 - `terraform destroy` removes everything, including the S3 bucket.
+- Keep-warm pings (both stacks, every 5 minutes): about 8,600 per stack per month; Lambda and Scheduler stay in
+  the free tier, SageMaker bills milliseconds per ping. It removes the 15-25 s cold start for the first request
+  after a pause (AWS does not document the idle time after which a serverless endpoint unloads).
 - Public edition: AWS WAF is about $5/month for the web ACL + $1 per rule + $0.60 per million requests,
   plus serverless time per request. Its budget alarm is separate (`nxos-syslog-public-monthly`).
 - The scikit-learn 1.4-2 image passed its AWS support end date (30 Oct 2026). It still runs,

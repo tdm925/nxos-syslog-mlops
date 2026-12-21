@@ -53,6 +53,8 @@ def input_fn(body, content_type):
     if content_type != 'application/json':
         raise ValueError(f'Unsupported content type: {content_type}')
     data = json.loads(body)
+    if data.get('warmup'):                 # keep-warm ping from the scheduler (terraform/warmup.tf): no work, no log
+        return {'warmup': True}
     if data.get('mode') == 'upgrade':      # configuration text is read in memory only, never stored or logged
         version, target, model = (str(data.get(k) or '').strip() for k in ('version', 'target', 'model'))
         return {'mode': 'upgrade', 'text': str(data.get('text') or '')[:2_000_000],
@@ -102,6 +104,8 @@ def message_key(line):
 
 def predict_fn(req, model):
     """Answer the request and write one line of counts to the container log (CloudWatch metric filters read it)."""
+    if req.get('warmup'):
+        return {'model_version': model['meta'].get('version', 'dev'), 'warmup': True}
     t0 = time.perf_counter()
     res = _predict(req, model)
     if model['meta'].get('edition') == 'public':
@@ -140,6 +144,14 @@ def public_view(res):
     for t in s.get('themes') or []:
         for d in t.get('docs') or []:
             d['snippet'] = ''
+    bugs = s.get('bugs') or {}
+    if bugs:
+        # without Bug Search data an "open" status only means "listed as open in some release notes"
+        for b in bugs.get('items') or []:
+            if b.get('status') == 'possibly_open':
+                b['status'] = 'listed_open'
+        bugs['note'] = ('Possible matches from public Cisco release notes (open and resolved bug lists). The fix '
+                        'version and current status are in Cisco Bug Search: open the bug before acting.')
     if s:
         s['edition'] = 'public'
         s.setdefault('notes', []).append(

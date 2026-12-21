@@ -194,6 +194,7 @@ class BugMatcher:
                 continue
             res.append({'id': b['id'], 'headline': b['headline'][:200], 'status': st, 'fixed_in': fixed_in,
                         'severity': sev, 'your_platform': bool(pm), 'how': how, 'score': round(score, 3),
-                        'workaround': (b.get('workaround') or '')[:300], 'url': b['url']})
+                        'workaround': (b.get('workaround') or '')[:300], 'url': b['url'],
+                        'open_in': (b.get('open_in') or [])[-3:]})    # as listed in the release notes
         res.sort(key=lambda r: (r['how'] != 'code', -r['score'], STATUS_RANK[r['status']]))
         return res[:top]
