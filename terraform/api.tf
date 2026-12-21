@@ -166,7 +166,9 @@ resource "aws_api_gateway_deployment" "this" {
       aws_api_gateway_resource.check.path_part,
       aws_api_gateway_method.check_post.api_key_required,
       aws_api_gateway_integration.check_post.uri,
-      [for k, v in aws_api_gateway_integration_response.check : v.selection_pattern],
+      # from the local, not the resources: the provider stores a null selection_pattern as "" after
+      # create, which changed this hash during apply ("Provider produced inconsistent final plan")
+      [for k in keys(aws_api_gateway_integration_response.check) : local.check_statuses[k].pattern],
     ]))
   }
 
