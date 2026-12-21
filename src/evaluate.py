@@ -575,7 +575,7 @@ if _os.path.exists('data/docs_index.json.gz'):
                     for d in _z106 + _z93 + _zvpc)
             and sum(bool(d['snippet']) for d in _z106 + _z93 + _zvpc) >= 3
             # snippets are explanation, never CLI examples or syslog output
-            and not any(re.search(r'%[A-Z0-9_]+-\d-|#|\d{2}:\d{2}:\d{2}|Example', d['snippet'])
+            and not any(re.search(r'\b[A-Z][A-Z0-9_]+-\d-[A-Z0-9_]+|#|\d{2}:\d{2}:\d{2}|Example', d['snippet'])
                         for d in _z106 + _z93 + _zvpc))
 
 report = {

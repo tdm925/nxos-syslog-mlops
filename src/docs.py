@@ -77,7 +77,7 @@ class DocsIndex:
 
 # Sentences that are CLI examples, syslog output or table/procedure scaffolding, not explanation
 NOISE_RE = re.compile(
-    r'%[A-Z0-9_]+-\d-|\b\d{1,2}:\d{2}:\d{2}\b|#|\bExample\b|Command or Action|Procedure\b|\bStep \d|'
+    r'%?\b[A-Z][A-Z0-9_]+-\d-[A-Z0-9_]+|Error Message|\b\d{1,2}:\d{2}:\d{2}\b|#|\bExample\b|Command or Action|Procedure\b|\bStep \d|'
     r'\bTable \d+:|\bFigure \d+:|Command Purpose|What to do next|^See the |\bswitch\(|^\s*(show|config|interface|feature|no)\s|\|')
 
 
