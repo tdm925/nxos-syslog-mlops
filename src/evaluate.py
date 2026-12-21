@@ -543,7 +543,9 @@ _y_sum = _summ(_y_recs, _y_m)
 _y_names = [t['theme'] for t in _y_sum['themes']]
 _y_rel = _y_sum['themes'][0]['advice'] if _y_sum['themes'] else ''
 _y_ut = [t for t in _y_sum['themes'] if t['theme'] == 'Unsupported transceivers']
+_sev_sorted = lambda summ: [t['worst_severity'] for t in summ['themes']] == sorted(t['worst_severity'] for t in summ['themes'])
 Y_ok = (_y_sum['headline'] == 'Switch reload'
+        and _sev_sorted(_y_sum) and _sev_sorted(_x_sum)      # themes: most severe first
         and 'boot from Jan 16 14:55:23' in _y_rel and "'System ready' 14:57:59" in _y_rel and 'Po1 14:59:08' in _y_rel
         and 'show system reset-reason' in _y_rel and 'show logging nvram' in _y_rel and 'port-channel1' in _y_rel
         and not any(n.startswith('Port-channel') or n.startswith('Power') or n.startswith('Routing') for n in _y_names)

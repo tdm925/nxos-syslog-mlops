@@ -352,7 +352,7 @@
         '<div class="note">' + esc(u.note || '') + '</div>' + renderHygiene(u.hygiene) + '</div>';
     }
     var c = u.counts || {}, rel = u.relevant || 0;
-    var head = esc(u.version) + ': ' + esc(u.total) + ' advisories, ' + esc(rel) +
+    var head = 'Summary: ' + esc(u.version) + ' — ' + esc(u.total) + ' advisories, ' + esc(rel) +
       (u.config_seen ? ' relevant to this configuration' : ' not excluded (no configuration pasted)');
     var parts = [];
     if (c.applies) parts.push(c.applies + ' by configuration');
@@ -380,15 +380,16 @@
         : '<div class="grp"><b>' + esc(g[1]) + ' (' + items.length + ')</b>' + body + '</div>';
     }).join('');
     var notes = (u.notes || []).map(function (n) { return '<div class="note">' + esc(n) + '</div>'; }).join('');
-    return '<div class="card summary"><h2>' + head + '</h2>' +
+    // configuration findings first: they are about this switch's own settings; advisories follow
+    return renderHygiene(u.hygiene) + '<div class="card summary"><h2>' + head + '</h2>' +
       '<div class="meta">' + esc(parts.join(' · ')) + (crit ? '' : ' · no Critical advisory applies') +
       ' · advisories fetched ' + esc(u.fetched) + ' · model ' + esc(modelVersion) + '</div>' +
-      tline + notes + newHtml + groups + '<p class="hint">' + esc(u.note) + '</p></div>' + renderHygiene(u.hygiene);
+      tline + notes + newHtml + groups + '<p class="hint">' + esc(u.note) + '</p></div>';
   }
 
   function renderHygiene(h) {
     if (!h || !h.length) return '';
-    return '<div class="card"><h2 style="font-size:18px;margin:0">Configuration findings</h2>' +
+    return '<div class="card summary"><h2>Configuration findings: ' + h.length + '</h2>' +
       '<div class="meta">Not advisories: basic hardening and consistency checks on the pasted configuration.</div>' +
       '<ul class="hyg">' + h.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
   }
@@ -528,12 +529,14 @@
     resultsEl.innerHTML = '<div class="card summary"><h2>' + rows.length + ' devices</h2>' +
       '<div class="meta">versions: ' + esc(verText || '?') + (target ? ' · target ' + esc(target) : '') +
       ' · model ' + esc(mv || '?') + '<button id="csv" class="csv" type="button">Download CSV</button></div>' +
-      table + (advRows ? '<div class="grp"><b>Advisories that apply on at least one device (' + advList.length + ')</b>' +
-      advRows + '</div>' : '') +
-      (newRows ? '<div class="grp"><b>Listed for ' + esc(target) + ' but not for the current version: new with the upgrade (' +
-        newList.length + ')</b>' + newRows + '</div>' : '') + '</div>' +
-      (fndHtml ? '<div class="card"><h2 style="font-size:18px;margin:0">Configuration findings</h2>' +
+      table + '</div>' +
+      (fndHtml ? '<div class="card summary"><h2>Configuration findings: ' + Object.keys(fnd).length + '</h2>' +
         '<div class="meta">The same finding on several devices is shown once.</div><ul class="hyg">' + fndHtml + '</ul></div>' : '') +
+      (advRows || newRows ? '<div class="card summary"><h2>Summary: advisories across ' + rows.length + ' devices</h2>' +
+        (advRows ? '<div class="grp"><b>Advisories that apply on at least one device (' + advList.length + ')</b>' +
+        advRows + '</div>' : '') +
+        (newRows ? '<div class="grp"><b>Listed for ' + esc(target) + ' but not for the current version: new with the upgrade (' +
+          newList.length + ')</b>' + newRows + '</div>' : '') + '</div>' : '') +
       details;
     $('csv').addEventListener('click', function () { downloadCsv(rows, target); });
     // a device link opens its report

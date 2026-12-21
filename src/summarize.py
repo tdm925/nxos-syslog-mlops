@@ -1077,7 +1077,8 @@ def summarize(records, matches):
     mm = mac_moves(records)
     if mm:
         themes.append(mac_move_theme(mm))
-    themes.sort(key=lambda t: (not t.get('pattern', False), t['worst_severity'], -t['events']))
+    # most severe first; on equal severity a diagnosed incident (pattern theme) before a generic group
+    themes.sort(key=lambda t: (t['worst_severity'], not t.get('pattern', False), -t['events']))
 
     actions, seen = [], set()
     NO_ACTION_CODE = re.compile(r'IF_DOWN_ADMIN_DOWN$')

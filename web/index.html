@@ -92,6 +92,9 @@
   .tdocs div { margin-top: 4px; }
   .tdocs a { color: var(--accent); }
   .tdocs .sn { display: block; color: var(--muted); font-size: 12px; }
+  .theme .more { margin-top: 4px; font-size: 13px; }
+  .theme .more summary { cursor: pointer; color: var(--accent); }
+  .theme .more .full { margin-top: 4px; }
   .acts { margin-top: 12px; }
   .tl { margin-top: 14px; }
   .tl svg { width: 100%; height: auto; display: block; }
@@ -381,17 +384,30 @@
         '<p class="hint">The configuration is handed over inside this browser tab only (session storage) and is not stored.</p></div>';
     }
     var period = s.period && s.period.first ? esc(s.period.first) + ' – ' + esc(s.period.last) : 'no timestamps';
-    function themeDocs(docs) {
-      if (!docs || !docs.length) return '';
-      return '<div class="tdocs">' + docs.map(function (d) {
-        var where = d.section ? d.section + (d.page ? ' (p. ' + d.page + ')' : '') : (d.page ? 'p. ' + d.page : '');
-        return '<div>Cisco docs: <a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(d.guide + ' ' + d.release) +
-          '</a> · ' + esc(where) + (d.snippet ? '<span class="sn">' + esc(d.snippet) + '</span>' : '') + '</div>';
-      }).join('') + '</div>';
+    function docLink(d, withSnippet) {
+      var where = d.section ? d.section + (d.page ? ' (p. ' + d.page + ')' : '') : (d.page ? 'p. ' + d.page : '');
+      return '<div>Cisco docs: <a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(d.guide + ' ' + d.release) +
+        '</a> · ' + esc(where) + (withSnippet && d.snippet ? '<span class="sn">' + esc(d.snippet) + '</span>' : '') + '</div>';
+    }
+    // the first one or two sentences of the advice, at most ~220 characters (cut at '; ' or ', ' if longer)
+    function shortAdvice(text) {
+      var parts = (text || '').split(/(?<=[.!?])\s+(?=[A-Z'"(])/), out = parts[0] || '';
+      if (out.length < 90 && parts[1]) out += ' ' + parts[1];
+      if (out.length > 220) {
+        var cut = Math.max(out.lastIndexOf('; ', 220), out.lastIndexOf(', ', 220));
+        out = out.slice(0, cut > 80 ? cut : 220).replace(/[;,\s]+$/, '') + ' …';
+      }
+      return out;
     }
     var themes = (s.themes || []).map(function (t) {
+      var docs = t.docs || [], brief = shortAdvice(t.advice);
+      var more = brief !== t.advice || docs.length > 1 || docs.some(function (d) { return d.snippet; });
       return '<div class="theme"><div class="ic">' + themeIcon(t.theme) + '</div><div><b>' + esc(t.theme) + ': ' +
-        esc(t.events) + (t.events === 1 ? ' event' : ' events') + ', worst severity ' + esc(t.worst_severity) + '</b>' + esc(t.advice) + themeDocs(t.docs) + '</div></div>';
+        esc(t.events) + (t.events === 1 ? ' event' : ' events') + ', worst severity ' + esc(t.worst_severity) + '</b>' + esc(brief) +
+        (docs.length ? '<div class="tdocs">' + docLink(docs[0], false) + '</div>' : '') +
+        (more ? '<details class="more"><summary>Details</summary><div class="full">' + esc(t.advice) + '</div>' +
+          (docs.length ? '<div class="tdocs">' + docs.map(function (d) { return docLink(d, true); }).join('') + '</div>' : '') +
+          '</details>' : '') + '</div></div>';
     }).join('') || '<div class="theme"><div class="ic">' + ICONS.other + '</div><div>' + (s.headline && /^Routine/.test(s.headline) ? 'Nothing to act on in this fragment.'
                                                                   : 'No known pattern across these messages.') + '</div></div>';
     var rows = (s.groups || []).map(function (g) {
