@@ -9,6 +9,7 @@
 > lines to the cause, and through dozens of security advisories to the ones that really apply.
 > *Ariadna* is the spelling used in Russian, Spanish and Polish; the team that uses the tool speaks
 > Russian. The name is not tied to NX-OS, so it can stay if other platforms (IOS-XE) are added later.
+
 A small production ML service for a network support team: it matches NX-OS syslog lines to the
 Cisco System Messages Reference, decodes Linux kernel machine-check errors from OBFL stack traces
 and console output, links messages to known Cisco bugs for the device's NX-OS version and summarises
@@ -81,8 +82,8 @@ Evaluation gate (`src/evaluate.py`), run on every build; a failing gate stops th
 | V | a `show running-config` pasted on the log page is recognised as a configuration (pointed to the Security & config checks page) instead of 600 lines matched as log messages; logs with CDP tables are not taken for a config | pass |
 | W | hardening checks from Cisco's NX-OS security guides (SNMP ACL and encryption, NTP authentication, remote logging, AAA accounting and fallback, CoPP, SSH key size, ICMP redirects) and L2 VNIs without a VLAN: all found in a bad config, none in a good one | pass |
 | X | a whole SSH session pasted: `show system internal l2fm event-history` traces (E_DEBUG, E_MTS) are set aside as a note, never matched to the catalog; uncoded lines are not matched by similarity when coded syslog lines are present; an EVPN MAC-move incident (L2FM learning disabled, L2RIB duplicate host, permanently frozen MAC, HMM duplicate host IP) becomes one theme with VLANs, MACs, VRFs | pass |
-| Z | Cisco guide references (only when `data/docs_index.json.gz` is present): the release train follows the NX-OS version (9.3 → 9.3(x) guides, 10.2 → 10.2(x), 10.6 → 10.6(x)); the 10.6 MAC-move query finds the "permanent freeze" section; a vPC query finds the Interfaces guide; snippets ≤ 250 characters, links only to cisco.com | pass |
 | Y | a switch that reloaded: the boot sequence (configuration restore, vdc online, System ready) becomes one 'Switch reload' theme with reset-reason / NVRAM advice; port-channels, power supplies and adjacencies coming up during the boot are not reported as faults; unsupported transceivers are listed with the ports that are not shut down; themes are ordered by worst severity (most severe first) | pass |
+| Z | Cisco guide references (only when `data/docs_index.json.gz` is present): the release train follows the NX-OS version (9.3 → 9.3(x) guides, 10.2 → 10.2(x), 10.6 → 10.6(x)); the 10.6 MAC-move query finds the "permanent freeze" section; a vPC query finds the Interfaces guide; snippets ≤ 250 characters, links only to cisco.com | pass |
 
 Related bugs (`src/evaluate_bugs.py`), same gate:
 
@@ -113,7 +114,7 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 
 | # | Item | Value | Blocker / prerequisite |
 |---|---|---|---|
-| 1 | ~~Known bugs per message + NX-OS version~~ **done**: bug list from public NX-OS release notes (Open/Resolved/Known issues) + manual checks in Bug Search Tool; version- and platform-aware "Possibly related bugs" block; gate G1–G4. Cisco Bug API would give fuller data but needs a PSS/SNTC role | The answer experienced engineers wait days for from TAC | The bug list lives in the private data bucket, never in this repo. The public edition shows release-notes data only, without the manual Bug Search checks |
+| 1 | ~~Known bugs per message + NX-OS version~~ **done**: bug list from public NX-OS release notes (Open/Resolved/Known issues) + manual checks in Bug Search Tool; version- and platform-aware "Possibly related bugs" block; gate G1–G5. Cisco Bug API would give fuller data but needs a PSS/SNTC role | The answer experienced engineers wait days for from TAC | The bug list lives in the private data bucket, never in this repo. The public edition shows release-notes data only, without the manual Bug Search checks |
 | 2 | **Similar past cases** from our own closed tickets: export → anonymise → similarity search | Team knowledge nobody else has | Ticket export and company approval; reliable anonymisation of customer data |
 | 3 | **LLM summary** (Bedrock) on top of the rule-based summary, grounded in catalog + bugs; evaluation set of real fragments | Coherent "probable cause and next steps" | Bedrock quotas on the account (support case open) |
 | 4 | ~~Model monitoring~~ **done** (`terraform/monitoring.tf`): CloudWatch metrics for `needs_review` share, latency, invocations; alarm on growth of unknown messages (data drift) | Shows when the catalog stops matching reality | none |
@@ -140,15 +141,15 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 | `scripts/build_docs_index.py` | downloads the guides listed in `docs/sources.json` from cisco.com, splits them into pages, writes `data/docs_index.json.gz` (private bucket, not in git) |
 | `docs/sources.json` | list of the guides used (titles and cisco.com links only) |
 | `src/bugs.py` | related Cisco bugs: exact code + TF-IDF on bug text, NX-OS version status, platform filter |
-| `src/evaluate.py` | test set + metrics A–L -> `data/eval_report.json` |
-| `src/evaluate_bugs.py` | bug tests G1–G4 -> `data/eval_bugs.json` |
+| `src/evaluate.py` | test set + metrics A–Z -> `data/eval_report.json` |
+| `src/evaluate_bugs.py` | bug tests G1–G5 -> `data/eval_bugs.json` |
 | `scripts/package_model.py` | evaluation gate + `build/model.tar.gz` |
 | `inference/inference.py` | SageMaker handlers (`model_fn`, `predict_fn`, ...) |
 | `terraform/` | S3, IAM role, model, serverless endpoint, budget, 5XX alarm; `api.tf`: API Gateway with per-user API keys |
 | `scripts/invoke.py` | test client |
 | `terraform/monitoring.tf` | budget; CloudWatch: 4 metrics from a counts line in the model log (requests, distinct messages, distinct messages needing review, upgrade checks; no request text), 3 alarms by e-mail (model 5xx, API 5xx, share of distinct messages needing review over 40% a day), dashboard `nxos-syslog`; within the free tier |
 | `iam/github-ci-monitoring-policy.json` | extra inline policy of the CI role for the monitoring resources (metric filters, dashboard, alarms, SNS topic) |
-| `terraform/feedback.tf` | `POST /v1/feedback` (API key): API Gateway checks the body against a JSON schema (short fields only) and writes it to a private S3 bucket, no Lambda; kept 365 days |
+| `terraform/feedback.tf` | `POST /v1/feedback` (API key in the internal edition): API Gateway checks the body against a JSON schema (short fields only) and writes it to a private S3 bucket, no Lambda; kept 365 days |
 | `scripts/feedback_report.py` | summary of the feedback: share of "correct" per page and model version, most reported items |
 | `scripts/draft_advisory_rules.py` | after each deploy: advisories without an applicability rule → one GitHub issue each, with the CLI check from the advisory and a draft rule |
 | `web/index.html` + `terraform/web.tf` | page for colleagues: `GET /v1/` of the same API, read from a private S3 bucket |
@@ -216,11 +217,11 @@ filled from routing 10.4(4)M, then 10.2(7)M (+ routing), 10.4(4)M, 10.6(2)F (+ r
 
 The bug list (`data/nxos-bugs-kb.json`) is collected from the Open / Resolved / Known issues tables of
 the public Nexus 9000 NX-OS release notes, plus a few bugs checked by hand in Cisco Bug Search Tool
-(status, severity, fixed releases). It is for internal use and is kept only in the private bucket.
+(status, severity, fixed releases). It is kept only in the private bucket; the public edition gets the release-notes part only (see [Public edition](#public-edition)).
 
 ## Public API
 
-`POST <api_url>` with header `x-api-key`, body `{"text": "<pasted log fragment>", "k": 3}`
+`POST <api_url>` with header `x-api-key` (internal edition; the public edition takes no key and is rate-limited), body `{"text": "<pasted log fragment>", "k": 3}`
 (wrapped lines are re-joined, response has `summary`) or `{"lines": ["..."]}` (one match per line).
 Optional `"version": "9.3(16)"` and `"model": "N9K-C93180YC-FX"` add related bugs; without them the
 version is taken from `NXOS: version ...` and the model from an `N9K-...` string in the text.
@@ -306,6 +307,7 @@ How it is built and deployed:
 | c-5f3efa5a02 | Smart Licensing theme; page: tip inside the log box, visible box border, tighter spacing | R extended |
 | c-d0dc46fa18 | neighbours from pasted `show cdp neighbors` / `show port-channel summary`; port-channel outages; dates on the timeline; bug statuses checked by hand in Bug Search Tool (96 bugs, 9.3 and 10.2 trains) | + S, T; G3 extended |
 | c-c724acac23 | NX-OS version from the OBFL boot history; new page "Upgrade & security" (`GET /v1/upgrade`): advisories sorted by the pasted configuration, what the target release closes, configuration findings; advisories also fetched for 10.6(1)–10.6(3) | + U |
+| c-… / p-… | page renamed "Security & config checks" (`POST /v1/check`), fleet view; themes ordered by worst severity; short advice + one guide link per theme; public edition built from the same code (`--edition public`, version `p-…`); keep-warm and one model-server worker | + V–Z, Y order check; public self-check on `tests/public/*.txt` |
 
 ## Known gaps
 
