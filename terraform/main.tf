@@ -15,6 +15,10 @@ locals {
     # (ModuleNotFoundError: inference); import it straight from the code folder instead.
     PYTHONPATH     = "/opt/ml/model/code"
     LOW_CONFIDENCE = "0.30"
+    # One gunicorn worker: each worker loads the model on its own first request (8-12 s), and with two workers
+    # the keep-warm ping warmed only one of them, so a user could still land on the cold one. Requests are
+    # short (~1 s); a second concurrent request gets a second container (max concurrency 2).
+    SAGEMAKER_MODEL_SERVER_WORKERS = "1"
   }
 
   # Any change to the artifact, image or environment gives new model/config names,

@@ -15,6 +15,7 @@ on:
       - "web/**"
       - "requirements.txt"
       - "tests/**"
+      - "lambda/**"
       - ".github/workflows/**"
   workflow_dispatch:
   schedule:
