@@ -2,6 +2,8 @@
 
 **Paste a Cisco Nexus log fragment, get what it means and what to do.**
 
+**Try the public demo:** [Log explainer](https://nnx4bhf35i.execute-api.eu-north-1.amazonaws.com/v1/) · [Security & config checks](https://nnx4bhf35i.execute-api.eu-north-1.amazonaws.com/v1/upgrade). No sign-up and no key. Press "Load an example", or paste your own log or `show running-config`. Nothing you paste is stored or logged.
+
 > **Why "Ariadna".** In the Greek myth, Ariadne gave Theseus a thread to find his way out of the
 > Labyrinth. This tool does the same for a network engineer: it is a thread through thousands of log
 > lines to the cause, and through dozens of security advisories to the ones that really apply.
@@ -25,17 +27,20 @@ Support engineers paste logs from customer switches every day. Cisco documents e
 (explanation + recommended action), but in thousands of pages per release. Real logs are messier:
 wrapped lines, CLI prompts, records glued together in a forwarded e-mail, generic `DAEMON-*-SYSTEM_MSG`
 wrappers, and Linux kernel output (`<7>[58873454.159] EDAC ...`) from `show logging onboard` that no
-Cisco reference covers. This tool answers in seconds; it is set up for three engineers with personal API keys.
+Cisco reference covers. This tool answers in seconds. It runs in two editions: an internal one for the support team (personal API keys)
+and a public demo (see [Public edition](#public-edition)).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  U[Engineer's browser] -->|GET /v1/| AG[API Gateway REST<br/>API keys + usage plan]
-  U -->|POST /v1/match + x-api-key| AG
-  AG -->|GetObject| WEB[(S3: index.html)]
+  U[Engineer's browser] -->|GET /v1/, /v1/upgrade| AG[API Gateway REST<br/>internal: API keys + usage plan<br/>public: WAF + throttling]
+  U -->|POST /v1/match, /v1/check| AG
+  AG -->|GetObject| WEB[(S3: pages)]
+  AG -->|POST /v1/feedback| FB[(S3: feedback)]
   AG -->|InvokeEndpoint| SM[SageMaker Serverless<br/>scikit-learn container]
   SM -->|model.tar.gz| ART[(S3: model artifacts)]
+  SCH[EventBridge Scheduler<br/>every 5 min] --> WL[Lambda warmup] -->|warmup ping| SM
   GH[GitHub Actions] -->|OIDC, no keys| ROLE[IAM role github-ci]
   ROLE --> DATA[(S3: dataset, versioned)]
   ROLE -->|terraform apply| TF[(S3: Terraform state<br/>native locking)]
@@ -43,7 +48,8 @@ flowchart LR
 ```
 
 Push to `main` → fetch dataset → evaluation gate → build (content-hash version) → `terraform apply`
-→ smoke test against the live endpoint. No access key exists anywhere: CI uses OIDC, people use
+→ smoke test against the live endpoint. The same pipeline then builds and deploys the public edition
+(its own Terraform state, same diagram). No access key exists anywhere: CI uses OIDC, people use
 a dedicated deployer user.
 
 ## Results
@@ -107,11 +113,11 @@ Ordered by value for engineers and for the MLOps practice. Status: planned unles
 
 | # | Item | Value | Blocker / prerequisite |
 |---|---|---|---|
-| 1 | ~~Known bugs per message + NX-OS version~~ **done**: bug list from public NX-OS release notes (Open/Resolved/Known issues) + manual checks in Bug Search Tool; version- and platform-aware "Possibly related bugs" block; gate G1–G4. Cisco Bug API would give fuller data but needs a PSS/SNTC role | The answer experienced engineers wait days for from TAC | Internal use only: the bug list lives in the private data bucket, never in this repo |
+| 1 | ~~Known bugs per message + NX-OS version~~ **done**: bug list from public NX-OS release notes (Open/Resolved/Known issues) + manual checks in Bug Search Tool; version- and platform-aware "Possibly related bugs" block; gate G1–G4. Cisco Bug API would give fuller data but needs a PSS/SNTC role | The answer experienced engineers wait days for from TAC | The bug list lives in the private data bucket, never in this repo. The public edition shows release-notes data only, without the manual Bug Search checks |
 | 2 | **Similar past cases** from our own closed tickets: export → anonymise → similarity search | Team knowledge nobody else has | Ticket export and company approval; reliable anonymisation of customer data |
 | 3 | **LLM summary** (Bedrock) on top of the rule-based summary, grounded in catalog + bugs; evaluation set of real fragments | Coherent "probable cause and next steps" | Bedrock quotas on the account (support case open) |
-| 4 | **Model monitoring**: CloudWatch metrics for `needs_review` share, latency, invocations; alarm on growth of unknown messages (data drift) | Shows when the catalog stops matching reality | none |
-| 5 | **Feedback loop**: anonymised `needs_review` records to S3, weekly review → curated rules/catalog → new version via CI | The model improves from real use (like the CLI-prompt fix) | none |
+| 4 | ~~Model monitoring~~ **done** (`terraform/monitoring.tf`): CloudWatch metrics for `needs_review` share, latency, invocations; alarm on growth of unknown messages (data drift) | Shows when the catalog stops matching reality | none |
+| 5 | **Feedback loop**: partly done: a "Something wrong? Report it" button on every result writes short feedback to S3 (`terraform/feedback.tf`). Still planned: weekly review → curated rules/catalog → new version via CI | The model improves from real use (like the CLI-prompt fix) | none |
 | 6 | **Canary / shadow deployment** with SageMaker production variants (e.g. 10% to the new version) | Classic safe-rollout practice | none |
 | 7 | **Pull request workflow**: read-only role, gate + `terraform plan` before merge | Review before deploy | separate OIDC role for `pull_request` |
 | 8 | **Russian output**: catalog translated once at build time (Amazon Translate, ~332k characters, commands and codes kept as is), EN/RU switch | Easier for the team | none |
@@ -262,7 +268,8 @@ How it is built and deployed:
   data notice and the "Load an example" button (`terraform/web.tf`). WAF and throttling: `terraform/public.tf`.
 - CI runs both: internal first, then the public build, plan, apply and a smoke test without a key that also checks
   that the answer has no explanation text and a cisco.com reference link.
-- The CI role needs `iam/github-ci-public-policy.json` (WAF) in addition to the other two policies.
+- CI role policies: deploy, monitoring (`iam/github-ci-monitoring-policy.json`), advisories bucket,
+  WAF (`iam/github-ci-public-policy.json`) and keep-warm Lambda/Scheduler (`iam/github-ci-warmup-policy.json`).
 
 ## Cost notes
 
@@ -333,6 +340,12 @@ How it is built and deployed:
 
 ## Lessons learned
 
+- Cold starts, measured instead of guessed. The public site answered at once, the internal one took
+  about 20 s for the first request. The access log (`latencyMs`) and the endpoint log showed two causes:
+  a container restart after idle time (~12 s) and a second gunicorn worker loading the model on its own
+  first request (~8 s more). Fix: a keep-warm ping every 5 minutes (Scheduler → Lambda, the model returns
+  at once without metrics) and `SAGEMAKER_MODEL_SERVER_WORKERS=1` (with max concurrency 2, one worker is
+  enough). Checked afterwards: one "Booting worker" line per container, pings take 250-370 ms.
 - Real logs beat synthetic tests. Four real fragments from work in one day exposed seven gaps the
   synthetic gate never saw: a hostname like `SW-6-314` read as a severity or a code, records glued in a
   forwarded e-mail, the real code hidden in `<<%CODE>>`, "power supply ok" counted as a problem, kernel
