@@ -98,7 +98,10 @@
   .theme .more .full { margin-top: 4px; }
   .pubnote { display: none; margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: #fff7e6;
     border: 1px solid #f0c36d; font-size: 13px; }
-  body.public .pubnote { display: block; }
+  body.public .pubnote { display: flex; gap: 16px; align-items: center; }
+  .pubnote .pdf { flex: none; white-space: nowrap; padding: 6px 12px; border: 1px solid #e0b860; border-radius: 8px;
+    background: #fff; color: #7a5300; font-weight: 600; text-decoration: none; }
+  .pubnote .pdf:hover { background: #fdeccc; }
   body.public .keyrow { display: none; }
   .files .example { margin-left: 8px; }
   .acts { margin-top: 12px; }
@@ -159,9 +162,10 @@
     <div><div class="brand">Ariadna<span class="platform">Cisco Nexus 9000 · NX-OS</span></div><h1>Log explainer</h1><div class="tag">syslog, OBFL and kernel logs · related Cisco bugs</div></div>
     <div class="nav"><a href="upgrade">Security &amp; config checks →</a></div>
   </header>
-  <div class="pubnote"><b>Public demo.</b> Not an official Cisco tool. Do not paste passwords, keys, public IP
+  <div class="pubnote"><span><b>Public demo.</b> Not an official Cisco tool. Do not paste passwords, keys, public IP
     addresses or customer names: remove them first. The text is processed in memory and not stored; requests are
-    limited per IP address. Each message links to the Cisco System Messages Reference. <a href="https://github.com/tdm925/nxos-syslog-mlops/blob/main/docs/Ariadna-public-demo.pdf" target="_blank" rel="noopener">How it works (PDF)</a></div>
+    limited per IP address. Each message links to the Cisco System Messages Reference.</span>
+    <a class="pdf" href="https://github.com/tdm925/nxos-syslog-mlops/blob/main/docs/Ariadna-public-demo.pdf" target="_blank" rel="noopener">How it works (PDF) →</a></div>
   <div class="row keyrow">
     <label for="key">API key</label>
     <input id="key" type="password" autocomplete="off" placeholder="your personal key">
