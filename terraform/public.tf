@@ -27,6 +27,28 @@ resource "aws_wafv2_web_acl" "public" {
     allow {}
   }
 
+  # Visitor countries, without storing any IP address. A geo match statement adds the label
+  # awswaf:clientip:geo:country:<ISO code> to every request it inspects, whether it matches or not,
+  # and WAF publishes a CloudWatch count per label. The rule only counts (never blocks), and its
+  # country list (AQ, Antarctica) is a placeholder: the labels are what we want.
+  rule {
+    name     = "country-label"
+    priority = 0
+    action {
+      count {}
+    }
+    statement {
+      geo_match_statement {
+        country_codes = ["AQ"]
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.name}-country-label"
+      sampled_requests_enabled   = false
+    }
+  }
+
   rule {
     name     = "rate-per-ip"
     priority = 1
@@ -58,4 +80,31 @@ resource "aws_wafv2_web_acl_association" "public" {
   count        = local.internal ? 0 : 1
   resource_arn = aws_api_gateway_stage.v1.arn
   web_acl_arn  = aws_wafv2_web_acl.public[0].arn
+}
+
+# Requests per country (page loads and analyses together; not unique visitors).
+resource "aws_cloudwatch_dashboard" "countries" {
+  count          = local.internal ? 0 : 1
+  dashboard_name = "${local.name}-countries"
+  dashboard_body = jsonencode({
+    widgets = [{
+      type   = "metric"
+      x      = 0
+      y      = 0
+      width  = 24
+      height = 9
+      properties = {
+        title                = "Public demo: requests per country (totals for the selected time range)"
+        region               = var.region
+        view                 = "bar"
+        setPeriodToTimeRange = true
+        stat                 = "Sum"
+        metrics = [[{
+          id         = "c"
+          expression = "SEARCH('WebACL=\"${aws_wafv2_web_acl.public[0].name}\" LabelNamespace=\"awswaf:clientip:geo:country\" MetricName=\"AllowedRequests\"', 'Sum', 86400)"
+          label      = ""
+        }]]
+      }
+    }]
+  })
 }
