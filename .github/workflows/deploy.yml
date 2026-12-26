@@ -181,11 +181,17 @@ jobs:
           TF_VAR_edition: public
           TF_VAR_model_version: ${{ steps.build_public.outputs.public_version }}
           TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
+          TF_VAR_public_domain: ariadna.morethan.cloud
+          TF_VAR_public_domain_ready: "false" # phase 2: "true" once ACM shows Issued (see terraform/domain.tf)
         run: terraform plan -input=false -out=tfplan-public
 
       - name: Public edition - Terraform apply
         working-directory: terraform
         run: terraform apply -input=false tfplan-public
+
+      - name: Public edition - DNS records to add at OVH (short address)
+        working-directory: terraform
+        run: terraform output -raw dns_records_to_add_at_ovh || true
 
       - name: Public edition - smoke test (no API key, no Cisco reference text in the answer)
         working-directory: terraform

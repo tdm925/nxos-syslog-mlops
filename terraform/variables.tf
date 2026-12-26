@@ -60,3 +60,15 @@ variable "public_rate_per_ip" {
   type        = number
   default     = 100
 }
+
+variable "public_domain" {
+  description = "Short address for the public edition, e.g. ariadna.morethan.cloud. Empty = no custom domain."
+  type        = string
+  default     = ""
+}
+
+variable "public_domain_ready" {
+  description = "Phase 2: set to true once the certificate's validation CNAME is in DNS (OVH) and ACM shows Issued."
+  type        = bool
+  default     = false
+}
