@@ -2,7 +2,7 @@
 
 **Paste a Cisco Nexus 9000 log or running-config. Get what it means, what to do, and which security advisories really apply.**
 
-**Try the public demo:** [Log explainer](https://nnx4bhf35i.execute-api.eu-north-1.amazonaws.com/v1/) · [Security & config checks](https://nnx4bhf35i.execute-api.eu-north-1.amazonaws.com/v1/upgrade) · [How it works (PDF, 4 pages)](docs/Ariadna-public-demo.pdf).
+**Try the public demo:** [Log explainer](https://ariadna.morethan.cloud/) · [Security & config checks](https://ariadna.morethan.cloud/upgrade) · [How it works (PDF, 4 pages)](docs/Ariadna-public-demo.pdf).
 No sign-up and no key. Press "Load an example", or paste your own text. Nothing you paste is stored or logged.
 
 > *Ariadne gave Theseus a thread to find his way out of the Labyrinth. This tool is a thread through thousands
