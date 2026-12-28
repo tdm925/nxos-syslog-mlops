@@ -49,9 +49,78 @@ resource "aws_wafv2_web_acl" "public" {
     }
   }
 
+  # Visitors from Russia: networks there stall long transfers to the short address's AWS IPs
+  # (about 16 KB, then nothing), while the direct execute-api address works. So a request for the
+  # short address from RU gets a tiny 302 to the direct address instead. Other countries and the
+  # direct address itself are not touched (the Host header check prevents a loop).
+  dynamic "rule" {
+    for_each = local.domain_on ? {
+      "ru-redirect-upgrade" = { priority = 1, page = "upgrade", path = "/upgrade" }
+      "ru-redirect-root"    = { priority = 2, page = "", path = "" }
+    } : {}
+    content {
+      name     = rule.key
+      priority = rule.value.priority
+      action {
+        block {
+          custom_response {
+            response_code = 302
+            response_header {
+              name  = "Location"
+              value = "${aws_api_gateway_stage.v1.invoke_url}/${rule.value.page}"
+            }
+          }
+        }
+      }
+      statement {
+        and_statement {
+          statement {
+            label_match_statement {
+              scope = "LABEL"
+              key   = "awswaf:clientip:geo:country:RU"
+            }
+          }
+          statement {
+            byte_match_statement {
+              search_string         = var.public_domain
+              positional_constraint = "EXACTLY"
+              field_to_match {
+                single_header {
+                  name = "host"
+                }
+              }
+              text_transformation {
+                priority = 0
+                type     = "LOWERCASE"
+              }
+            }
+          }
+          statement {
+            byte_match_statement {
+              search_string         = rule.value.path == "" ? "/" : rule.value.path
+              positional_constraint = "STARTS_WITH"
+              field_to_match {
+                uri_path {}
+              }
+              text_transformation {
+                priority = 0
+                type     = "NONE"
+              }
+            }
+          }
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${local.name}-${rule.key}"
+        sampled_requests_enabled   = false
+      }
+    }
+  }
+
   rule {
     name     = "rate-per-ip"
-    priority = 1
+    priority = 10
     action {
       block {}
     }
