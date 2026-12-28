@@ -53,6 +53,9 @@ resource "aws_iam_role_policy" "apigw" {
 # --- API: POST /match ---
 resource "aws_api_gateway_rest_api" "this" {
   name = "${local.name}-api"
+  # gzip for clients that ask for it (every browser does): the 44 KB page becomes ~10 KB.
+  # Smaller responses load faster everywhere and pass networks that stall long transfers.
+  minimum_compression_size = 1024
   endpoint_configuration {
     types = ["REGIONAL"]
   }
@@ -144,6 +147,7 @@ resource "aws_api_gateway_deployment" "this" {
   # become "known after apply" when the endpoint changes, which forced a needless redeploy.
   triggers = {
     redeploy = sha1(jsonencode([
+      aws_api_gateway_rest_api.this.minimum_compression_size,
       aws_api_gateway_resource.match.path_part,
       aws_api_gateway_method.match_post.api_key_required,
       aws_api_gateway_integration.match_post.uri,
