@@ -106,6 +106,7 @@
     background: #fff; color: #7a5300; font-weight: 600; text-decoration: none; }
   .pubnote .pdf:hover { background: #fdeccc; }
   .public .keyrow { display: none; }
+  .public .intonly { display: none; } /* said once, in the public note */
   .files .example { margin-left: 8px; }
   footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
   footer a { color: var(--accent); }
@@ -173,8 +174,8 @@
     <div><div class="brand">Ariadna<span class="platform">Cisco Nexus 9000 · NX-OS</span></div><h1>Security &amp; config checks</h1><div class="tag">running-config: which advisories apply · what an upgrade closes · basic config checks</div></div>
     <div class="nav"><a href="./">Log explainer →</a></div>
   </header>
-  <div class="pubnote"><span><b>Public demo.</b> Do not paste passwords, keys, public IP addresses or customer names: remove them first.
-    The text is processed in memory and not stored. Advisories link to the Cisco advisory pages.</span>
+  <div class="pubnote"><span><b>Public demo.</b> The text is processed in memory and not stored. Advisories link to the Cisco advisory pages.<br>
+    Do not paste passwords, keys, public IP addresses or customer names: remove them first.</span>
     <a class="pdf" href="https://github.com/tdm925/nxos-syslog-mlops/blob/main/docs/Ariadna-public-demo.pdf" target="_blank" rel="noopener">How it works (PDF) →</a></div>
   <div class="row keyrow">
     <label for="key">API key</label>
@@ -184,7 +185,7 @@
 
   <label for="cfg" class="plain">Paste show running-config or show feature (optional: without it, advisories that depend on a feature are marked "check")</label>
   <textarea id="cfg" spellcheck="false"
-    placeholder="Only 'feature' lines and some global and interface commands are read (see 'What is checked'). Nothing is stored. You can remove passwords, keys, addresses and the banner before pasting. Several devices: paste the configs one after another (each with its 'hostname# show run' line) or choose files below."></textarea>
+    placeholder="Tip: paste the whole 'show running-config'. Several switches: paste the configs one after another, each starting with its 'hostname# show running-config' line."></textarea>
   <div class="files">Or choose files, one or more devices (read in the browser and put into the box above, so you can check them before sending):<br>
     <input id="files" type="file" multiple accept=".txt,.log,.cfg,.conf,text/plain"><label for="files" class="pick">Choose files…</label><button type="button" id="example" class="pick example">Load an example</button><span id="filecount"></span></div>
   <details class="scope"><summary>What is checked, and what is not</summary>
@@ -242,7 +243,7 @@
   <footer>Advisories: Cisco PSIRT openVuln API (Cisco Software Checker), Nexus 9000, refreshed weekly.
     Whether an advisory applies is decided by rules written for this tool from the "Vulnerable Products"
     section of each advisory; read the advisory before acting.<br>
-    The pasted configuration is read in memory for this request only. It is not stored or logged.<br>
+    <span class="intonly">The pasted configuration is read in memory for this request only. It is not stored or logged.<br></span>
     How it works: <a href="https://github.com/tdm925/nxos-syslog-mlops" target="_blank" rel="noopener">github.com/tdm925/nxos-syslog-mlops</a><br>
     Ariadna is not an official Cisco tool. Cisco and NX-OS are trademarks of Cisco Systems, Inc.</footer>
 </main>
@@ -327,7 +328,17 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function setStatus(kind, text) { statusEl.className = kind || ''; statusEl.textContent = text || ''; }
+  function setStatus(kind, text) {
+    statusEl.className = kind || ''; statusEl.textContent = '';
+    // Only our own direct address becomes a link; everything else stays plain text.
+    var DIRECT = 'https://nnx4bhf35i.execute-api.eu-north-1.amazonaws.com/v1/';
+    var parts = String(text || '').split(/(https:\/\/nnx4bhf35i\.execute-api\.eu-north-1\.amazonaws\.com\/v1\/\S*)/);
+    parts.forEach(function (p) {
+      if (p.indexOf(DIRECT) === 0) {
+        var a = document.createElement('a'); a.href = p; a.textContent = p; statusEl.appendChild(a);
+      } else if (p) statusEl.appendChild(document.createTextNode(p));
+    });
+  }
   function errorText(status) {
     if (status === 403) return 'The API key is missing or not valid.';
     if (status === 429) return 'Too many requests or the daily quota is used up. Try again later.';
