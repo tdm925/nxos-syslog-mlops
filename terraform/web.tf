@@ -19,7 +19,7 @@ resource "aws_s3_bucket_public_access_block" "web" {
 # The pages are the same files for both editions; the public stack marks them with one line in <head>,
 # which switches the page to the open variant (no API key field, examples, data notice).
 locals {
-  edition_tag = local.internal ? "" : "<script>window.ARIADNA_EDITION = 'public';</script>"
+  edition_tag = local.internal ? "" : "<script>window.ARIADNA_EDITION = 'public'; document.documentElement.classList.add('public');</script>"
   page_index  = replace(file("${path.module}/../web/index.html"), "<!--EDITION-->", local.edition_tag)
   page_check  = replace(file("${path.module}/../web/upgrade.html"), "<!--EDITION-->", local.edition_tag)
 }
