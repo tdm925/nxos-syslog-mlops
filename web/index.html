@@ -162,8 +162,8 @@
     <div><div class="brand">Ariadna<span class="platform">Cisco Nexus 9000 · NX-OS</span></div><h1>Log explainer</h1><div class="tag">syslog, OBFL and kernel logs · related Cisco bugs</div></div>
     <div class="nav"><a href="upgrade">Security &amp; config checks →</a></div>
   </header>
-  <div class="pubnote"><span><b>Public demo.</b> The text is processed in memory and not stored. Each message links to the Cisco System Messages Reference.<br>
-    Do not paste passwords, keys, public IP addresses or customer names: remove them first.</span>
+  <div class="pubnote"><span><b>Public demo.</b> For each log message you get a link to Cisco's own explanation and recommended action (System Messages Reference).<br>
+    The text is processed in memory and not stored.</span>
     <a class="pdf" href="https://github.com/tdm925/nxos-syslog-mlops/blob/main/docs/Ariadna-public-demo.pdf" target="_blank" rel="noopener">How it works (PDF) →</a></div>
   <div class="row keyrow">
     <label for="key">API key</label>
@@ -171,9 +171,9 @@
     <label class="remember"><input id="remember" type="checkbox"> Remember the key in this browser</label>
   </div>
 
-  <label for="lines" class="plain">Paste Nexus 9000 log lines: syslog, OBFL stack trace, kernel or console output (or describe a symptom in words)</label>
+  <label for="lines" class="plain">Paste a Nexus 9000 log (syslog, OBFL, console) or describe a symptom</label>
   <textarea id="lines" spellcheck="false"
-    placeholder="Tip: paste the lines around the time of the problem. A whole 'show logging logfile' also works."></textarea>
+    placeholder="Tip: remove passwords, keys, public IP addresses and customer names before pasting. Paste the lines around the time of the problem; a whole 'show logging logfile' also works."></textarea>
   <div class="files">Or choose log files (read in the browser and put into the box above, so you can check them before sending):<br>
     <input id="files" type="file" multiple accept=".txt,.log,text/plain"><label for="files" class="pick">Choose files…</label><button type="button" id="example" class="pick example">Load an example</button><span id="filecount"></span></div>
 

@@ -174,8 +174,8 @@
     <div><div class="brand">Ariadna<span class="platform">Cisco Nexus 9000 · NX-OS</span></div><h1>Security &amp; config checks</h1><div class="tag">running-config: which advisories apply · what an upgrade closes · basic config checks</div></div>
     <div class="nav"><a href="./">Log explainer →</a></div>
   </header>
-  <div class="pubnote"><span><b>Public demo.</b> The text is processed in memory and not stored. Advisories link to the Cisco advisory pages.<br>
-    Do not paste passwords, keys, public IP addresses or customer names: remove them first.</span>
+  <div class="pubnote"><span><b>Public demo.</b> For each advisory you get a link to its page on cisco.com, with the details and the fixed releases.<br>
+    The text is processed in memory and not stored.</span>
     <a class="pdf" href="https://github.com/tdm925/nxos-syslog-mlops/blob/main/docs/Ariadna-public-demo.pdf" target="_blank" rel="noopener">How it works (PDF) →</a></div>
   <div class="row keyrow">
     <label for="key">API key</label>
@@ -183,9 +183,9 @@
     <label class="remember"><input id="remember" type="checkbox"> Remember the key in this browser</label>
   </div>
 
-  <label for="cfg" class="plain">Paste show running-config or show feature (optional: without it, advisories that depend on a feature are marked "check")</label>
+  <label for="cfg" class="plain">Paste 'show running-config' or 'show feature'</label>
   <textarea id="cfg" spellcheck="false"
-    placeholder="Tip: paste the whole 'show running-config'. Several switches: paste the configs one after another, each starting with its 'hostname# show running-config' line."></textarea>
+    placeholder="Tip: remove passwords, keys, public IP addresses and customer names before pasting. Several switches: paste the configs one after another, each starting with its 'hostname# show running-config' line."></textarea>
   <div class="files">Or choose files, one or more devices (read in the browser and put into the box above, so you can check them before sending):<br>
     <input id="files" type="file" multiple accept=".txt,.log,.cfg,.conf,text/plain"><label for="files" class="pick">Choose files…</label><button type="button" id="example" class="pick example">Load an example</button><span id="filecount"></span></div>
   <details class="scope"><summary>What is checked, and what is not</summary>
