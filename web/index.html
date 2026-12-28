@@ -162,9 +162,8 @@
     <div><div class="brand">Ariadna<span class="platform">Cisco Nexus 9000 · NX-OS</span></div><h1>Log explainer</h1><div class="tag">syslog, OBFL and kernel logs · related Cisco bugs</div></div>
     <div class="nav"><a href="upgrade">Security &amp; config checks →</a></div>
   </header>
-  <div class="pubnote"><span><b>Public demo.</b> Not an official Cisco tool. Do not paste passwords, keys, public IP
-    addresses or customer names: remove them first. The text is processed in memory and not stored; requests are
-    limited per IP address. Each message links to the Cisco System Messages Reference.</span>
+  <div class="pubnote"><span><b>Public demo.</b> Do not paste passwords, keys, public IP addresses or customer names: remove them first.
+    The text is processed in memory and not stored. Each message links to the Cisco System Messages Reference.</span>
     <a class="pdf" href="https://github.com/tdm925/nxos-syslog-mlops/blob/main/docs/Ariadna-public-demo.pdf" target="_blank" rel="noopener">How it works (PDF) →</a></div>
   <div class="row keyrow">
     <label for="key">API key</label>
@@ -210,7 +209,8 @@
     Linux kernel lines are not matched to the Cisco catalog: they are grouped by kernel level, machine-check errors are decoded.<br>
     <span id="bugsrc">Related bugs: Nexus 9000 NX-OS release notes 9.3, 10.2, 10.6 and manual checks in Cisco Bug Search Tool, Dec 2026.</span><br>
     Security advisories: Cisco PSIRT openVuln API (Cisco Software Checker), Nexus 9000.<br>
-    How it works: <a href="https://github.com/tdm925/nxos-syslog-mlops" target="_blank" rel="noopener">github.com/tdm925/nxos-syslog-mlops</a></footer>
+    How it works: <a href="https://github.com/tdm925/nxos-syslog-mlops" target="_blank" rel="noopener">github.com/tdm925/nxos-syslog-mlops</a><br>
+    Ariadna is not an official Cisco tool. Cisco and NX-OS are trademarks of Cisco Systems, Inc.</footer>
 </main>
 
 <script>
@@ -560,7 +560,8 @@
       setStatus('', ''); render(data);
     }).catch(function (e) {
       setStatus('err', e.message && e.message.indexOf('Failed to fetch') === -1 ? e.message
-        : 'Network error: the API could not be reached.');
+        : 'Network error: the API could not be reached.' + (PUBLIC && location.hostname === 'ariadna.morethan.cloud'
+          ? ' Some networks cut long answers to this address. Try the direct one: https://nnx4bhf35i.execute-api.eu-north-1.amazonaws.com/v1/' : ''));
     }).finally(function () { goEl.disabled = false; });
   });
   // ---------- feedback: POST /feedback, short fields only (no log or config text) ----------

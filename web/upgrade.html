@@ -173,9 +173,8 @@
     <div><div class="brand">Ariadna<span class="platform">Cisco Nexus 9000 · NX-OS</span></div><h1>Security &amp; config checks</h1><div class="tag">running-config: which advisories apply · what an upgrade closes · basic config checks</div></div>
     <div class="nav"><a href="./">Log explainer →</a></div>
   </header>
-  <div class="pubnote"><span><b>Public demo.</b> Not an official Cisco tool. Do not paste passwords, keys, public IP
-    addresses or customer names: remove them first. The text is processed in memory and not stored; requests are
-    limited per IP address. Advisories link to the Cisco advisory pages.</span>
+  <div class="pubnote"><span><b>Public demo.</b> Do not paste passwords, keys, public IP addresses or customer names: remove them first.
+    The text is processed in memory and not stored. Advisories link to the Cisco advisory pages.</span>
     <a class="pdf" href="https://github.com/tdm925/nxos-syslog-mlops/blob/main/docs/Ariadna-public-demo.pdf" target="_blank" rel="noopener">How it works (PDF) →</a></div>
   <div class="row keyrow">
     <label for="key">API key</label>
@@ -244,7 +243,8 @@
     Whether an advisory applies is decided by rules written for this tool from the "Vulnerable Products"
     section of each advisory; read the advisory before acting.<br>
     The pasted configuration is read in memory for this request only. It is not stored or logged.<br>
-    How it works: <a href="https://github.com/tdm925/nxos-syslog-mlops" target="_blank" rel="noopener">github.com/tdm925/nxos-syslog-mlops</a></footer>
+    How it works: <a href="https://github.com/tdm925/nxos-syslog-mlops" target="_blank" rel="noopener">github.com/tdm925/nxos-syslog-mlops</a><br>
+    Ariadna is not an official Cisco tool. Cisco and NX-OS are trademarks of Cisco Systems, Inc.</footer>
 </main>
 
 <script>
@@ -648,7 +648,8 @@
     }
     p.catch(function (e) {
       setStatus('err', e.message && e.message.indexOf('Failed to fetch') === -1 ? e.message
-        : 'Network error: the API could not be reached.');
+        : 'Network error: the API could not be reached.' + (PUBLIC && location.hostname === 'ariadna.morethan.cloud'
+          ? ' Some networks cut long answers to this address. Try the direct one: https://nnx4bhf35i.execute-api.eu-north-1.amazonaws.com/v1/upgrade' : ''));
     }).finally(function () { goEl.disabled = false; });
   });
   // ---------- feedback: POST /feedback, short fields only (no log or config text) ----------
